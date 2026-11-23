@@ -3,6 +3,19 @@
 User-facing changes to the workflow kit. Versions match the CLI
 (`workflow --version`).
 
+## 5.8.1
+
+Fewer approval gates; the workflow no longer asks on its own for stack or build steps.
+
+- **No extra workflow approvals.** The workflow adds no approval gate beyond item
+  scope and design approval. Containers, builds, tests, test-data migrations and
+  dependency installs inside an approved item need no extra workflow ask. Host
+  rules, harness permission prompts and the orchestrator's own judgment about risky
+  or irreversible actions (commit, push, PR replies, deployment, production data)
+  still apply and prevail.
+- **Fix lane.** Removed the 3-file / 60-line ownership limit and the "stack or build
+  step" carve-out from the spot-check; the risk triggers and escalation rules remain.
+
 ## 5.8.0
 
 Lighter protocol for small, specified changes; human-reviewed mode stays the default.
