@@ -3,6 +3,23 @@
 User-facing changes to the workflow kit. Versions match the CLI
 (`workflow --version`).
 
+## 5.9.0
+
+Delegates get one general rule for restricted checks, and workflow gates are
+separated from host permissions.
+
+- **Clarify or block required checks.** New subsection in the contract
+  (Delegation and receipts). When a required check may fall under a restriction,
+  identify the restriction, its source and owning authority, and the exact action,
+  acting role and effects; ask the owning authority when any is unknown; otherwise
+  report the check blocked or unrun and why. A different check never counts as a
+  pass of the required check, and a restriction is never bypassed through another
+  role or tool. The verifier and orchestrator roles point to it.
+- **Gates are not permissions.** The Lanes section now says workflow gates (scope
+  and design approval, review/close) are separate from host rules, harness
+  permission prompts and workspace rules, that "no extra workflow ask" is not
+  permission for a command or its effects, and that approval does not grant it.
+
 ## 5.8.1
 
 Fewer approval gates; the workflow no longer asks on its own for stack or build steps.

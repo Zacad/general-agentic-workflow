@@ -47,6 +47,7 @@ installing.
   Owned paths name every path each child will create or modify, including tests
   and fixtures, as exact file paths; use a directory only when the child owns
   the whole tree.
+- When a required check may be restricted, follow AGENTS' Clarify or block required checks.
 - Apply AGENTS' staged exact approval and parent Design scope map. Explorers may
   run pre-approval only in the mode their Plan records; sequence dependent
   explorer questions; gather required evidence

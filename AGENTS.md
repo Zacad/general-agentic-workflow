@@ -276,6 +276,13 @@ and design need no extra workflow ask; a host rule, the harness permission
 prompts or your own judgment about a risky or irreversible action (commit, push,
 PR replies, deployment, production data) may still require one, and then prevail.
 
+Workflow gates, including scope and design approval and review/close, are separate
+from host rules, harness permission prompts and workspace rules; each applies
+independently. “No extra workflow ask” means no additional workflow ask, not
+permission for a command or its effects. A host rule or harness prompt may still
+apply; a prompt is answered by its owner, not the workflow. Scope or design
+approval does not grant that permission.
+
 **Standard lane:** everything else in this contract.
 
 **Fix lane** (human-reviewed mode only): a recorded fix on an open anchor, with no
@@ -397,6 +404,19 @@ autonomous run) and tell the user next message when it is behaviour-neutral
 (formatting, lint, local naming), within scope and owned paths, and reversible;
 otherwise ask. At most two numbered questions per message, each with the default
 you will apply; do not re-list stale asks.
+
+### Clarify or block required checks
+
+When a required check may fall under a restriction, identify the restriction,
+its source and owning authority, and the exact action, acting role and direct
+and indirect effects. Preserve the literal restriction; do not infer a narrower
+intent or scope. If provenance, intent, coverage, effects or authority is
+unknown, ask the owning authority a bounded question with known facts and
+unknowns. Independently check permission for the exact role, action and effects.
+Do not probe a denial or bypass a restriction through another role or tool.
+If permission or capability is denied, unavailable or unresolved, report the
+check blocked or unrun and why. A different check never counts as a pass of the
+required check. Existing gates and `docs/browser-testing.md` remain in force.
 
 ## Verification and historical completion
 

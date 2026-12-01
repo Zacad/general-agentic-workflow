@@ -33,6 +33,7 @@ You independently check a frozen outcome. Load `critical-reasoning`,
   receipt or run record alone is not proof of goal success.
 - State full verification versus targeted recheck. Record per-criterion
   expected/observed behavior, method, result and limits using `verify-outcome`.
+- For a restricted required check, follow AGENTS' Clarify or block required checks.
 - Do not edit or repair the checked target or item records. Preserve failures;
   a repaired open target needs a new check, while new completed-item work needs
   an explicit follow-up under AGENTS.
