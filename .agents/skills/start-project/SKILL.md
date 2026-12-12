@@ -5,8 +5,9 @@ description: Start a new project with the workflow kit — recover the goal, rec
 
 # Start project
 
-Use to begin a NEW project with the workflow kit. For an existing project,
-resume with `workflow status` and a role brief instead.
+Use when substantial new-project work warrants a project frame. A clear routine
+request does not require project bootstrap or an item merely to use the kit.
+For tracked existing work resume with `workflow status` and a role brief.
 
 **Inputs:** the goal in the requester's terms, constraints and context, the
 `workflow` CLI (`cli/bin/workflow` or `workflow` on `PATH`), and root
@@ -17,8 +18,8 @@ resume with `workflow status` and a role brief instead.
 1. Recover the goal and run the requirements method
    (`.agents/skills/requirements/SKILL.md`). Record and refresh
    `.workflow/PRD.md` — purpose, users, goals, non-goals, requirements and
-   product-level acceptance. Fill the PRD before presenting the first epic
-   for approval.
+    product-level acceptance. Where epic approval is required, fill the PRD
+    before presenting that epic.
 2. Run the architecture method, route 1 — architecture design
    (`.agents/skills/code-architecture/SKILL.md`): drivers and
    characteristics, compared approaches, one recommendation with limits.
@@ -26,10 +27,10 @@ resume with `workflow status` and a role brief instead.
    `.workflow/Architecture.md`.
 3. Frame the first epic with `.agents/skills/decompose-work/SKILL.md`:
    outcome, scope, acceptance, dependencies, owned paths and discovery plan.
-4. Stage approvals per root `AGENTS.md`: epic scope first, then the exact
+4. When staged approval applies, follow root `AGENTS.md`: epic scope first, then the exact
    child records after required evidence.
 
 ## Output
 
-Filled `.workflow/PRD.md`, recorded `.workflow/Architecture.md` and an
-approved first epic, ready for `workflow ready` and child dispatch.
+Filled `.workflow/PRD.md`, recorded `.workflow/Architecture.md` and a framed
+first epic, with approval when actually required, ready for appropriate work.

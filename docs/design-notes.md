@@ -1,5 +1,10 @@
 # Design notes
 
+> Current-status note (2026-12-06): This is historical design context, not the
+> current mandatory lifecycle. For current
+> rules, including the direct routine path and applicable gates, see
+> [AGENTS.md](../AGENTS.md).
+
 This document records why the rewrite looks the way it does. It is the bridge
 between the review of the previous system and the current PRD/architecture.
 

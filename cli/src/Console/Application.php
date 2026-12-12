@@ -33,7 +33,7 @@ final class Application extends \Symfony\Component\Console\Application
 {
     public function __construct()
     {
-        parent::__construct('workflow', '5.9.0');
+        parent::__construct('workflow', '6.0.0');
 
         $this->addCommands([
             new InitCommand(),

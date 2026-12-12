@@ -87,11 +87,14 @@ final class DesignCommand extends BaseCommand
             try {
                 $result = $store->approveDesignForRun($id, (string) $run, (string) $text);
             } catch (WorkflowException $exception) {
-                $output->writeln('Error: '.ScopeOutput::literal($exception->getMessage()), OutputInterface::OUTPUT_RAW);
+                $message = $exception->getMessage();
+                $output->writeln(str_contains($message, 'ambiguous Design layout')
+                    ? $message : 'Error: '.ScopeOutput::literal($message), OutputInterface::OUTPUT_RAW);
                 return self::INVALID;
             }
             $output->writeln('Design updated for '.ScopeOutput::literal($id), OutputInterface::OUTPUT_RAW);
             $output->writeln('hash: '.$result['approval']['design_hash'], OutputInterface::OUTPUT_RAW);
+            $output->writeln('The hash covers all Design spans, including preserved additional sections.');
             $output->writeln('Automated design approval by run '.ScopeOutput::literal($run).'.', OutputInterface::OUTPUT_RAW);
             $this->refreshBoard($input, $output);
             return self::SUCCESS;
@@ -125,34 +128,46 @@ final class DesignCommand extends BaseCommand
         $confirmation = trim((string) $input->getOption('confirmation'));
         $at = Clock::now();
 
-        $hash = $store->mutate($id, function (Item $item) use ($content, $phase, $start, $approve, $by, $confirmation, $at): string {
-            if ($approve && (!in_array($item->kind, [Kind::Task, Kind::Subtask], true) || $item->status === Status::Done)) {
-                throw new WorkflowException('Design approval requires a task or subtask that is not completed history.');
-            }
-            $item->body = ItemStore::replaceSection($item->body, 'Design', $content);
-            if ($phase !== null) {
-                $item->phase = $phase;
-            }
-            if ($start) {
-                $item->status = Status::InProgress;
-            }
-            if ($approve) {
-                // One atomic mutation: the hash is taken from the Design just
-                // written, so the approval cannot certify different content.
-                $item->designApproval = Approval::forDesign(
-                    $at,
-                    $by,
-                    $item->designHash(),
-                    $confirmation !== '' ? $confirmation : null,
-                );
-            }
+        try {
+            [$hash, $additional] = $store->mutate($id, function (Item $item) use ($content, $phase, $start, $approve, $by, $confirmation, $at): array {
+                if ($approve && (!in_array($item->kind, [Kind::Task, Kind::Subtask], true) || $item->status === Status::Done)) {
+                    throw new WorkflowException('Design approval requires a task or subtask that is not completed history.');
+                }
+                $item->body = ItemStore::replaceSection($item->body, 'Design', $content, $item->id);
+                if ($phase !== null) {
+                    $item->phase = $phase;
+                }
+                if ($start) {
+                    $item->status = Status::InProgress;
+                }
+                if ($approve) {
+                    // The approval covers every Design span of the candidate.
+                    $item->designApproval = Approval::forDesign(
+                        $at,
+                        $by,
+                        $item->designHash(),
+                        $confirmation !== '' ? $confirmation : null,
+                    );
+                }
 
-            return $item->designHash();
-        });
+                return [$item->designHash(), count($item->designSections()) > 1];
+            }, (object) ['phase' => $phase === Phase::Implement, 'status' => $start]);
+        } catch (WorkflowException $exception) {
+            if (!str_contains($exception->getMessage(), 'implementation marker requires')
+                && !str_contains($exception->getMessage(), 'ambiguous Design layout')) {
+                throw $exception;
+            }
+            $output->writeln($exception->getMessage(), OutputInterface::OUTPUT_RAW);
+            return self::INVALID;
+        }
 
-        $output->writeln(sprintf('Design updated for %s', $id));
+        $output->writeln('Design updated for '.ScopeOutput::literal($id), OutputInterface::OUTPUT_RAW);
+        if ($additional) {
+            $output->writeln('Additional Design sections were preserved; inspect all sections before relying on this Design or approval.');
+        }
         if ($approve) {
             $output->writeln('hash: '.$hash);
+            $output->writeln('The hash covers all Design spans, including preserved additional sections.');
             $output->writeln($confirmation !== ''
                 ? sprintf('Recorded design approval by %s at %s — this certifies an explicit user confirmation of design hash %s; if confirmation was implicit, record it via workflow log %s.', ScopeOutput::literal($by), $at, $hash, $id)
                 : 'Design approval source is legacy/unspecified; no confirmation quote recorded.', OutputInterface::OUTPUT_RAW);

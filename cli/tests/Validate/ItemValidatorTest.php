@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Workflow\Tests\Validate;
 
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Workflow\Console\Application;
 use Workflow\Domain\Approval;
 use Workflow\Domain\FrontMatter;
 use Workflow\Domain\Item;
@@ -140,7 +144,259 @@ final class ItemValidatorTest extends WorkflowTestCase
 
         $result = (new ItemValidator($this->store))->validate();
 
-        self::assertStringContainsString('approval is stale', implode("\n", $result->errors));
+        self::assertSame([], $result->errors);
+        self::assertStringContainsString('approval is stale', implode("\n", $result->warnings));
+    }
+
+    public function testRawEvidenceDiagnosticsAreTypedAndPreserveBothFormats(): void
+    {
+        $item = $this->make('T-001', Kind::Task);
+        $item->status = Status::Done;
+        $data = $item->toArray();
+        $data['standalone_reason'] = 'fixture';
+        $receipt = static fn ($at, $role = 'verifier', $status = 'done'): array =>
+            ['role' => $role, 'status' => $status, 'at' => $at];
+        $cases = [
+            [20261211, $receipt('20261211'), 'malformed or unconfirmed verification'],
+            [true, $receipt('1'), 'malformed or unconfirmed verification'],
+            ['20261211', $receipt('20261211'), 'malformed or unconfirmed verification'],
+            ['2999-01-01T00:00:00Z', $receipt('2999-01-01T00:00:00Z'), 'future and unconfirmed'],
+            ['2026-01-01T00:00:00Z', $receipt('2026-01-01T00:00:00+00:00'), 'verification is stale'],
+            ['2026-01-01T00:00:00Z', $receipt('2026-01-01T00:00:00Z', 'worker'), 'verification is stale'],
+            [null, 'legacy scalar receipt', 'malformed recorded receipt metadata'],
+        ];
+        $dir = $this->root.'/.workflow/items/T-001';
+        mkdir($dir, 0777, true);
+        $path = $dir.'/item.md';
+        $board = $this->root.'/.workflow/board.html';
+        file_put_contents($board, 'board bytes');
+        foreach (['legacy', 'v2'] as $format) {
+            foreach ($cases as [$timestamp, $lastResult, $message]) {
+                $fixture = $data;
+                $fixture['verified_at'] = $timestamp;
+                $fixture['last_result'] = $lastResult;
+                $raw = $format === 'v2' ? FrontMatter::renderV2($fixture, $item->body) : FrontMatter::render($fixture, $item->body);
+                file_put_contents($path, $raw);
+                foreach ([false, true] as $json) {
+                    $app = new Application(); $app->setAutoExit(false); $out = new BufferedOutput();
+                    $exit = $app->run(new ArrayInput(['--project' => $this->root, 'command' => 'validate', '--json' => $json]), $out);
+                    $text = $out->fetch();
+                    self::assertSame(0, $exit, $text);
+                    self::assertStringContainsString($message, $text);
+                    if ($json) {
+                        self::assertTrue(json_decode($text, true, flags: JSON_THROW_ON_ERROR)['ok']);
+                    }
+                    self::assertSame($raw, file_get_contents($path));
+                    self::assertSame('board bytes', file_get_contents($board));
+                }
+            }
+        }
+    }
+
+    public function testDoneTaskWithValidStaleHumanApprovalExtensionIsWarningNotError(): void
+    {
+        $item = $this->make('T-001', Kind::Task);
+        $item->status = Status::Done;
+        $data = $item->toArray();
+        $data['standalone_reason'] = 'fixture';
+        $data['approval']['scope_hash'] = str_repeat('f', 64);
+        $data['approval']['legacy'] = ['note' => 'preserve'];
+        $dir = $this->root.'/.workflow/items/T-001';
+        mkdir($dir, 0777, true);
+        $path = $dir.'/item.md';
+        $raw = FrontMatter::render($data, $item->body);
+        file_put_contents($path, $raw);
+        $result = (new ItemValidator($this->store))->validate();
+        self::assertSame([], $result->errors);
+        self::assertStringContainsString('recorded approval is stale', implode("\n", $result->warnings));
+        self::assertSame($raw, file_get_contents($path));
+    }
+
+    public static function approvalSeverityCases(): iterable
+    {
+        $statusCases = [
+            'task' => [
+                'draft' => [0, 0, 0], 'todo' => [0, 0, 0], 'in-progress' => [0, 0, 0],
+                'review' => [0, 0, 0], 'done' => [0, 0, 0], 'cancelled' => [0, 1, 1],
+            ],
+            'subtask' => [
+                'draft' => [0, 0, 0], 'todo' => [0, 0, 0], 'in-progress' => [0, 0, 0],
+                'review' => [0, 0, 0], 'done' => [0, 0, 0], 'cancelled' => [0, 1, 1],
+            ],
+            'epic' => [
+                'draft' => [0, 1, 0], 'todo' => [0, 1, 0], 'in-progress' => [1, 1, 0],
+                'review' => [0, 1, 0], 'done' => [1, 1, 0], 'cancelled' => [0, 1, 0],
+            ],
+        ];
+        foreach ($statusCases as $kind => $statuses) {
+            foreach ($statuses as $status => [$missingScopeError, $staleScopeError, $staleDesignError]) {
+                foreach (['approval', 'design_approval'] as $field) {
+                    foreach (['missing', 'scalar', 'malformed-map', 'malformed-current-hash', 'stale', 'current'] as $variant) {
+                        $expected = $field === 'approval'
+                            ? match ($variant) {
+                                'missing', 'scalar' => $missingScopeError,
+                                'malformed-map', 'stale' => $staleScopeError,
+                                default => 0,
+                            }
+                            : (in_array($variant, ['malformed-map', 'stale'], true) ? $staleDesignError : 0);
+                        if ($kind !== 'epic' && $status === 'done' && $field === 'approval'
+                            && in_array($variant, ['scalar', 'malformed-map'], true)) {
+                            $expected = 1;
+                        }
+                        yield "$kind $status $field $variant" => [$kind, $status, $field, $variant, $expected];
+                    }
+                }
+            }
+        }
+    }
+
+    #[DataProvider('approvalSeverityCases')]
+    public function testApprovalSeverityAndHistoryAcrossKindsAndStatuses(string $kind, string $status, string $field, string $variant, int $expectedExit): void
+    {
+        $id = match ($kind) { 'task' => 'T-001', 'subtask' => 'S-001', default => 'E-001' };
+        if ($kind === 'subtask') {
+            $parent = ['id' => 'T-900', 'kind' => 'task', 'title' => 'Parent', 'status' => 'draft', 'standalone_reason' => 'fixture'];
+            $directory = $this->root.'/.workflow/items/T-900';
+            mkdir($directory, 0777, true);
+            file_put_contents($directory.'/item.md', FrontMatter::render($parent, ''));
+        }
+        $data = ['id' => $id, 'kind' => $kind, 'title' => 'Fixture', 'status' => $status,
+            'phase' => 'verify', 'standalone_reason' => 'fixture'];
+        if ($kind === 'subtask') {
+            $data['parent'] = 'T-900';
+        }
+        $body = "## Design\n\nfixture\n";
+        $item = Item::fromArray($data, $body);
+        $data['approval'] = ['at' => '2026-01-01T00:00:00Z', 'by' => 'fixture', 'scope_hash' => $item->scopeHash()];
+        $key = $field === 'approval' ? 'scope_hash' : 'design_hash';
+        $hash = $field === 'approval' ? $item->scopeHash() : $item->designHash();
+        if ($variant === 'missing') {
+            unset($data[$field]);
+        } elseif ($variant === 'scalar') {
+            $data[$field] = 'bad';
+        } elseif ($variant === 'malformed-map') {
+            $data[$field] = ['at' => '', 'by' => 'human', $key => 'bad'];
+        } elseif ($variant === 'malformed-current-hash') {
+            $data[$field] = ['at' => '', 'by' => 'human', $key => $hash];
+        } else {
+            $data[$field] = ['at' => '2026-01-01T00:00:00Z', 'by' => 'fixture',
+                $key => $variant === 'stale' ? str_repeat('f', 64) : $hash];
+        }
+        $dir = $this->root.'/.workflow/items/'.$id;
+        mkdir($dir, 0777, true);
+        $path = $dir.'/item.md';
+        file_put_contents($path, FrontMatter::render($data, $body));
+        $board = $this->root.'/.workflow/board.html';
+        file_put_contents($board, "fixture board\n");
+        $before = file_get_contents($path);
+        $application = new Application();
+        $application->setAutoExit(false);
+        foreach ([false, true] as $json) {
+            $output = new BufferedOutput();
+            $exit = $application->run(new ArrayInput([
+                '--project' => $this->root, 'command' => 'validate', '--json' => $json,
+            ]), $output);
+            $text = $output->fetch();
+            self::assertSame($expectedExit, $exit, $text);
+            $decoded = $json ? json_decode($text, true, flags: JSON_THROW_ON_ERROR) : null;
+            if ($json) {
+                self::assertSame($expectedExit === 0, $decoded['ok']);
+            }
+            if (in_array($variant, ['scalar', 'malformed-map', 'malformed-current-hash'], true)) {
+                self::assertStringContainsString('malformed approval metadata', $text);
+                self::assertStringNotContainsString('direct automated history recorded', $text);
+            }
+            if ($expectedExit === 1) {
+                $expected = $field === 'design_approval' ? 'design approval is stale'
+                    : (in_array($variant, ['missing', 'scalar'], true) ? $status.' without approval' : 'approval is stale');
+                self::assertStringContainsString($expected, $json ? implode("\n", $decoded['errors']) : $text);
+            }
+            if ($variant === 'stale' && $kind !== 'epic' && (in_array($status, ['draft', 'todo', 'in-progress', 'review'], true)
+                || ($status === 'done' && $field === 'approval'))) {
+                $expected = $field === 'approval' ? 'recorded approval is stale' : 'recorded Design approval is stale';
+                self::assertStringContainsString($expected, $json ? implode("\n", $decoded['warnings']) : $text);
+            }
+            if ($variant === 'missing' && $kind !== 'epic' && (in_array($status, ['todo', 'in-progress'], true)
+                || ($status === 'done' && $field === 'approval'))) {
+                $expected = $field === 'approval' ? 'no scope approval recorded' : 'no Design approval recorded';
+                self::assertStringContainsString($expected, $json ? implode("\n", $decoded['warnings']) : $text);
+            }
+        }
+        $output = new BufferedOutput();
+        $exit = $application->run(new ArrayInput([
+            '--project' => $this->root, 'command' => 'brief', 'id' => $id, '--for' => 'verifier', '--json' => true,
+        ]), $output);
+        $text = $output->fetch();
+        self::assertSame(0, $exit, $text);
+        $packet = json_decode($text, true, flags: JSON_THROW_ON_ERROR);
+        $label = $packet[$field];
+        if (in_array($variant, ['scalar', 'malformed-map', 'malformed-current-hash'], true)) {
+            self::assertSame('MALFORMED (inspect recorded approval)', $label);
+        } elseif ($variant === 'missing') {
+            self::assertSame('none', $label);
+        } elseif ($variant === 'stale') {
+            self::assertStringStartsWith('STALE (recorded approval does not cover current ', $label);
+        } else {
+            self::assertStringStartsWith('current (fixture, ', $label);
+        }
+        self::assertNull($packet[$field.'_provenance']);
+        self::assertSame($before, file_get_contents($path));
+        self::assertSame("fixture board\n", file_get_contents($board));
+    }
+
+    public static function mixedApprovalHistoryCases(): iterable
+    {
+        yield 'open malformed scope' => ['in-progress', 'approval', 0];
+        yield 'done malformed scope' => ['done', 'approval', 1];
+        yield 'cancelled malformed scope' => ['cancelled', 'approval', 1];
+        yield 'open malformed Design' => ['in-progress', 'design_approval', 0];
+        yield 'done malformed Design' => ['done', 'design_approval', 0];
+        yield 'cancelled malformed Design' => ['cancelled', 'design_approval', 1];
+    }
+
+    #[DataProvider('mixedApprovalHistoryCases')]
+    public function testMalformedAndValidAutomatedApprovalKeepTheirDistinctHistory(string $status, string $malformed, int $expectedExit): void
+    {
+        $data = ['id' => 'T-001', 'kind' => 'task', 'title' => 'Fixture', 'status' => $status,
+            'phase' => 'verify', 'standalone_reason' => 'fixture'];
+        $body = "## Design\n\nfixture\n";
+        $item = Item::fromArray($data, $body);
+        $valid = $malformed === 'approval' ? 'design_approval' : 'approval';
+        $validKey = $valid === 'approval' ? 'scope_hash' : 'design_hash';
+        $malformedKey = $malformed === 'approval' ? 'scope_hash' : 'design_hash';
+        $run = 'R-'.str_repeat('a', 32);
+        $data[$valid] = ['at' => '2026-01-01T00:00:00Z', 'by' => 'automated',
+            $validKey => $valid === 'approval' ? $item->scopeHash() : $item->designHash(),
+            'provenance' => ['kind' => 'automated', 'run_id' => $run]];
+        $data[$malformed] = ['at' => '', 'by' => 'human', $malformedKey => 'bad'];
+        $dir = $this->root.'/.workflow/items/T-001';
+        mkdir($dir, 0777, true);
+        $path = $dir.'/item.md';
+        file_put_contents($path, FrontMatter::render($data, $body));
+        $before = file_get_contents($path);
+        file_put_contents($this->root.'/.workflow/board.html', "fixture board\n");
+        $app = new Application();
+        $app->setAutoExit(false);
+        foreach ([
+            ['command' => 'validate', '--json' => true],
+            ['command' => 'brief', 'id' => 'T-001', '--for' => 'verifier', '--json' => true],
+        ] as $args) {
+            $output = new BufferedOutput();
+            $exit = $app->run(new ArrayInput(['--project' => $this->root] + $args), $output);
+            $text = $output->fetch();
+            self::assertSame($args['command'] === 'validate' ? $expectedExit : 0, $exit, $text);
+            $decoded = json_decode($text, true, flags: JSON_THROW_ON_ERROR);
+            if ($args['command'] === 'validate') {
+                self::assertStringContainsString('malformed approval metadata', implode("\n", $decoded['warnings']));
+            } else {
+                self::assertSame('MALFORMED (inspect recorded approval)', $decoded[$malformed]);
+                self::assertStringStartsWith('current (automated, ', $decoded[$valid]);
+                self::assertSame($run, $decoded[$valid.'_provenance']['run_id']);
+                self::assertStringNotContainsString('direct automated history recorded', $decoded['routine_assessment']);
+            }
+        }
+        self::assertSame($before, file_get_contents($path));
+        self::assertSame("fixture board\n", file_get_contents($this->root.'/.workflow/board.html'));
     }
 
     public function testUnexpectedFileIsDetected(): void
@@ -384,14 +640,15 @@ final class ItemValidatorTest extends WorkflowTestCase
         // Todo without a design block: warning only.
         $result = (new ItemValidator($this->store))->validate();
         self::assertSame([], $result->errors);
-        self::assertStringContainsString('T-001: design not approved yet.', implode("\n", $result->warnings));
+        self::assertStringContainsString('T-001: no Design approval recorded', implode("\n", $result->warnings));
 
-        // In-progress without a design block: error.
+        // In-progress without a design block: warning.
         $loaded = $this->store->load('T-001');
         $loaded->status = Status::InProgress;
         $this->store->save($loaded);
         $result = (new ItemValidator($this->store))->validate();
-        self::assertStringContainsString('T-001: in-progress without design approval.', implode("\n", $result->errors));
+        self::assertSame([], $result->errors);
+        self::assertStringContainsString('T-001: no Design approval recorded', implode("\n", $result->warnings));
 
         // A current design approval with a quote silences both.
         $loaded = $this->store->load('T-001');
@@ -406,8 +663,8 @@ final class ItemValidatorTest extends WorkflowTestCase
         $this->store->save($loaded);
         $result = (new ItemValidator($this->store))->validate();
         self::assertStringContainsString(
-            'T-001: design approval is stale (design changed); run "workflow design T-001 --approve".',
-            implode("\n", $result->errors),
+            'T-001: recorded Design approval is stale (Design changed)',
+            implode("\n", $result->warnings),
         );
     }
 

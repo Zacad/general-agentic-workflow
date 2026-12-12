@@ -9,6 +9,8 @@ use Workflow\Domain\FrontMatter;
 use Workflow\Domain\InvalidItemException;
 use Workflow\Domain\Item;
 use Workflow\Domain\Kind;
+use Workflow\Domain\Phase;
+use Workflow\Domain\Status;
 use Workflow\Domain\WorkflowException;
 use Workflow\Store\ItemStore;
 use Workflow\Tests\WorkflowTestCase;
@@ -65,6 +67,158 @@ final class StructureWriteTest extends WorkflowTestCase
         }
 
         return $bytes;
+    }
+
+    public static function markerRoutes(): iterable
+    {
+        foreach (['create', 'save', 'mutate', 'routine'] as $route) {
+            foreach ([Kind::Task, Kind::Subtask] as $kind) {
+                yield $route.' '.$kind->value => [$route, $kind];
+            }
+        }
+    }
+
+    #[DataProvider('markerRoutes')]
+    public function testStoreMarkerRefusesMissingPrimaryAtomically(string $route, Kind $kind): void
+    {
+        $id = $kind === Kind::Task ? 'T-002' : 'S-002';
+        $parent = $kind === Kind::Task ? 'E-001' : 'T-001';
+        $item = $this->make($id, $kind, $parent);
+        $item->body = "## Design\n\n## Progress\n\nHistory\n\n## Design\n\nLater only\n";
+        if ($route === 'mutate') {
+            $this->store->create($item);
+        } else {
+            $item->phase = Phase::Implement;
+        }
+        $before = $this->bytes();
+        try {
+            if ($route === 'create') {
+                $this->store->create($item);
+            } elseif ($route === 'save') {
+                $this->store->save($item);
+            } elseif ($route === 'routine') {
+                $this->store->createRoutine($item);
+            } else {
+                $this->store->mutate($id, static function (Item $candidate): void { $candidate->phase = Phase::Implement; });
+            }
+            self::fail('Marker without primary was accepted');
+        } catch (WorkflowException $exception) {
+            self::assertStringContainsString('Design', $exception->getMessage());
+        }
+        self::assertSame($before, $this->bytes());
+        if ($route !== 'mutate') {
+            self::assertFalse($this->store->exists($id));
+        }
+    }
+
+    public function testLegacyCancelledReopenAndUnchangedStateRepair(): void
+    {
+        $legacy = $this->make('T-002', parent: 'E-001');
+        $legacy->phase = Phase::Implement;
+        $legacy->status = Status::Cancelled;
+        $this->writeRaw($legacy);
+        foreach ([Status::Draft, Status::Todo, Status::InProgress, Status::Review] as $status) {
+            $before = $this->bytes();
+            try {
+                $this->store->mutate('T-002', static function (Item $item) use ($status): void { $item->status = $status; });
+                self::fail('Reopening missing Design accepted');
+            } catch (WorkflowException $exception) {
+                self::assertStringContainsString('implementation marker requires', $exception->getMessage());
+            }
+            self::assertSame($before, $this->bytes());
+        }
+        $this->store->mutate('T-002', static function (Item $item): void { $item->body = "## Design\n\nA solution\n"; });
+        $this->store->mutate('T-002', static function (Item $item): void { $item->status = Status::Todo; });
+        self::assertSame(Status::Todo, $this->store->load('T-002')->status);
+
+        $legacy->status = Status::InProgress;
+        $this->writeRaw($legacy);
+        $this->store->mutate('T-002', static function (Item $item): void { $item->priority = 5; });
+        $same = $this->store->load('T-002');
+        $this->store->save($same);
+        self::assertSame(5, $this->store->load('T-002')->priority);
+    }
+
+    public function testExistingSaveAndLegacyStatusTransitionsRequirePrimary(): void
+    {
+        $legacy = $this->make('T-002', parent: 'E-001');
+        $legacy->body = "## Design\n\n## Progress\n\nHistory\n\n## Design\n\nLater\n";
+        $this->store->create($legacy);
+        $before = $this->bytes();
+        $candidate = $this->store->load('T-002');
+        $candidate->phase = Phase::Implement;
+        try {
+            $this->store->save($candidate);
+            self::fail('Existing save accepted empty primary');
+        } catch (WorkflowException $exception) {
+            self::assertStringContainsString('implementation marker requires', $exception->getMessage());
+        }
+        self::assertSame($before, $this->bytes());
+        $legacy->phase = Phase::Implement;
+        $legacy->status = Status::Todo;
+        $this->writeRaw($legacy);
+        $before = $this->bytes();
+        try {
+            $this->store->mutate('T-002', static function (Item $item): void { $item->status = Status::InProgress; });
+            self::fail('Legacy status start accepted empty primary');
+        } catch (WorkflowException $exception) {
+            self::assertStringContainsString('implementation marker requires', $exception->getMessage());
+        }
+        self::assertSame($before, $this->bytes());
+    }
+
+    public function testPopulatedCandidateCreateAndSaveCanEnterImplementation(): void
+    {
+        foreach (['create', 'save'] as $index => $route) {
+            $id = 'T-00'.($index + 2);
+            $candidate = $this->make($id, parent: 'E-001');
+            $candidate->body = "## Design\n\nChoice\n";
+            $candidate->phase = Phase::Implement;
+            if ($route === 'create') {
+                $this->store->create($candidate);
+            } else {
+                $this->store->save($candidate);
+            }
+            self::assertSame(Phase::Implement, $this->store->load($id)->phase);
+            self::assertNull($this->store->load($id)->designApproval);
+        }
+    }
+
+    public static function legacyLayouts(): iterable
+    {
+        foreach (['flat', 'nested'] as $layout) {
+            foreach ([Kind::Task, Kind::Subtask] as $kind) {
+                yield $layout.' '.$kind->value => [$layout, $kind];
+            }
+        }
+    }
+
+    #[DataProvider('legacyLayouts')]
+    public function testFlatAndNestedLegacyDuplicateRefusalAndRepair(string $layout, Kind $kind): void
+    {
+        $id = $kind === Kind::Task ? 'T-002' : 'S-002';
+        $parent = $kind === Kind::Task ? 'E-001' : 'T-001';
+        $item = $this->make($id, $kind, $parent);
+        $item->body = "## Design\n\n## Decisions\n\nHistory\n\n## Design\n\nLater\n";
+        $directory = $this->root.'/.workflow/items/'.($layout === 'nested' ? ($kind === Kind::Task ? 'E-001/' : 'E-001/T-001/') : '').$id;
+        if (!is_dir($directory)) {
+            mkdir($directory, 0777, true);
+        }
+        file_put_contents($directory.'/item.md', FrontMatter::render($item->toArray(), $item->body));
+        $before = $this->bytes();
+        try {
+            $this->store->mutate($id, static function (Item $candidate): void { $candidate->phase = Phase::Implement; });
+            self::fail('Legacy duplicate rescued empty primary');
+        } catch (WorkflowException $exception) {
+            self::assertStringContainsString('implementation marker requires', $exception->getMessage());
+        }
+        self::assertSame($before, $this->bytes());
+        $this->store->mutate($id, static function (Item $candidate): void {
+            $candidate->body = ItemStore::replaceSection($candidate->body, 'Design', 'Primary', $candidate->id);
+            $candidate->phase = Phase::Implement;
+        });
+        self::assertSame(['Primary', 'Later'], $this->store->load($id)->designSections());
+        self::assertStringStartsWith("---\n", (string) file_get_contents($directory.'/item.md'));
     }
 
     public static function invalidWrites(): iterable
@@ -418,7 +572,8 @@ final class StructureWriteTest extends WorkflowTestCase
         self::assertSame('', $loaded->section('Plan'));
         self::assertSame('', $loaded->section('Design'));
         $diagnostics = (new ItemValidator($this->store))->validate();
-        self::assertStringContainsString('in-progress without approval', implode("\n", $diagnostics->errors));
+        self::assertSame([], $diagnostics->errors);
+        self::assertStringContainsString('no scope approval recorded', implode("\n", $diagnostics->warnings));
         self::assertStringContainsString('standalone task without standalone_reason', implode("\n", $diagnostics->warnings));
         self::assertStringContainsString('without a plan', implode("\n", $diagnostics->warnings));
         self::assertStringContainsString('without a design', implode("\n", $diagnostics->warnings));

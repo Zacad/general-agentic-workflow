@@ -8,6 +8,13 @@ use Workflow\Tests\WorkflowTestCase;
 
 final class RuntimeBootstrapTest extends WorkflowTestCase
 {
+    protected function tearDown(): void
+    {
+        if (getenv('WORKFLOW_PRESERVE_TEST_FIXTURES') !== '1') {
+            parent::tearDown();
+        }
+    }
+
     public function testPhpFloorMatchesLockedPlatform(): void
     {
         $directory = dirname(__DIR__, 2);

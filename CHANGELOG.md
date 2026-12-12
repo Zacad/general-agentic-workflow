@@ -3,6 +3,29 @@
 User-facing changes to the workflow kit. Versions match the CLI
 (`workflow --version`).
 
+## Unreleased
+
+## 6.0.0
+
+- **Design-first work.** Defined tasks require a recorded Design before
+  implementation. Related authorized fixes, bugs and necessary files do not
+  automatically require scope or Design reapproval.
+- **Proportionate completion.** Ordinary task and subtask close can report
+  unverified completion without claiming proof or acceptance. Optional
+  self-check, explicit force and run-linked routes retain their own conditions.
+- **Leaner guidance and examples.** The root contract, roles and skills are
+  simplified around general authority and safely reachable task-specific
+  guidance. Runnable examples record a Design before writing task deliverables.
+- **Existing installations.** Review mixed-version clients and target-specific
+  upgrade or merge effects. Older CLI versions may retain earlier gates, reject
+  newer records or interpret historical verification metadata differently.
+- Clarified the direct routine path and the implemented, self-attested tracked
+  routine completion route. Self-check is not independent verification,
+  permission or acceptance; supported snapshots do not cover non-file-only
+  work without a target. Existing gates and host permissions remain applicable.
+- Documentation and examples distinguish synthetic approvals from actual
+  consent. Existing project migrations and integrations need their own review.
+
 ## 5.9.0
 
 Delegates get one general rule for restricted checks, and workflow gates are

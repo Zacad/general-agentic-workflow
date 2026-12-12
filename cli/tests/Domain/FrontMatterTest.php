@@ -10,6 +10,73 @@ use Workflow\Domain\InvalidItemException;
 
 final class FrontMatterTest extends TestCase
 {
+    public function testV2RoundTripUsesExactByteLengthsAndLiteralMarkers(): void
+    {
+        $data = ['id' => 'T-001', 'kind' => 'task', 'title' => "東京 <!-- workflow-end-v2 1 2 3 -->",
+            'outcome' => "goal\n<!-- workflow-body-v2 -->", 'scope' => ['in' => ['one'], 'out' => []],
+            'custom' => ['nested' => "a\n---\n\n"]];
+        $body = "## Design\n\nFirst\n\n## Design\n\n<!-- workflow-end-v2 1 2 3 -->\n";
+        $raw = FrontMatter::renderV2($data, $body);
+        self::assertMatchesRegularExpression('/<!-- workflow-end-v2 [0-9]+ [0-9]+ [0-9]+ -->\n\z/', $raw);
+        self::assertSame(['data' => $data, 'body' => $body], FrontMatter::parse($raw));
+        $legacy = \Workflow\Domain\Item::fromArray($data, $body);
+        $parsed = FrontMatter::parse($raw);
+        $v2 = \Workflow\Domain\Item::fromArray($parsed['data'], $parsed['body']);
+        self::assertSame($legacy->scopeHash(), $v2->scopeHash());
+        self::assertSame($legacy->designHash(), $v2->designHash());
+    }
+
+    public function testV2RejectsDamagedFramesAndProjection(): void
+    {
+        $raw = FrontMatter::renderV2(['id' => 'T-001', 'kind' => 'task', 'title' => 'Title'], "## Design\n\ntext\n");
+        $cases = [
+            $raw.'x',
+            substr($raw, 0, -4),
+            str_replace('# Title', '# Changed', $raw),
+            str_replace('workflow-body-v2', 'workflow-body-v3', $raw),
+            preg_replace('/workflow-end-v2 [0-9]+/', 'workflow-end-v2 9999999999999999999999999', $raw),
+            preg_replace('/workflow-end-v2 ([0-9]+)/', 'workflow-end-v2 0$1', $raw),
+            str_replace('workflow-end-v2', 'workflow-end-v3', $raw),
+            $raw."\xff",
+        ];
+        foreach ($cases as $case) {
+            try {
+                FrontMatter::parse($case);
+                self::fail('Damaged frame was accepted.');
+            } catch (InvalidItemException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+
+    public function testV2ExactFrameAndBodyNormalization(): void
+    {
+        $data = ['id' => 'T-001', 'kind' => 'task', 'title' => '🌍'];
+        $raw = FrontMatter::renderV2($data, "\r\n## Design\r\n\r\nA\r\n\r\n");
+        self::assertMatchesRegularExpression('/\A(.*)\n<!-- workflow-body-v2 -->\n(.*)\n## Workflow metadata\n\n(.*)\n<!-- workflow-end-v2 ([0-9]+) ([0-9]+) ([0-9]+) -->\n\z/s', $raw);
+        preg_match('/\A(.*)\n<!-- workflow-body-v2 -->\n(.*)\n## Workflow metadata\n\n(.*)\n<!-- workflow-end-v2 ([0-9]+) ([0-9]+) ([0-9]+) -->\n\z/s', $raw, $m);
+        self::assertSame([strlen($m[1]), strlen($m[2]), strlen($m[3])], [(int) $m[4], (int) $m[5], (int) $m[6]]);
+        self::assertSame("## Design\n\nA\n", FrontMatter::parse($raw)['body']);
+        self::assertSame("\n", FrontMatter::parse(FrontMatter::renderV2($data, ''))['body']);
+    }
+
+    public function testV2PreservesRawSegmentBytesAndRejectsBadYaml(): void
+    {
+        $data = ['id' => 'T-001', 'kind' => 'task', 'title' => 'test'];
+        $body = "## Design\r\n\r\nfirst\r\n\r\n## Design\r\nsecond\r\n\r\n";
+        $yaml = "id: T-001\nkind: task\ntitle: test\n";
+        $intro = \Workflow\Read\HumanItemView::introduction(\Workflow\Domain\Item::fromArray($data, $body));
+        $frame = static fn (string $yaml): string => $intro."\n<!-- workflow-body-v2 -->\n".$body
+            ."\n## Workflow metadata\n\n".$yaml."\n<!-- workflow-end-v2 ".strlen($intro).' '.strlen($body).' '.strlen($yaml)." -->\n";
+        self::assertSame($body, FrontMatter::parse($frame($yaml))['body']);
+        try {
+            FrontMatter::parse($frame("id: [bad\n"));
+            self::fail('Invalid YAML accepted.');
+        } catch (InvalidItemException) {
+            self::assertTrue(true);
+        }
+    }
+
     public function testRoundTripPreservesDataAndBody(): void
     {
         $data = [

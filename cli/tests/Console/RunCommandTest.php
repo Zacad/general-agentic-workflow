@@ -58,11 +58,38 @@ final class RunCommandTest extends WorkflowTestCase
         // A usable CLI record alone does not establish human or host authorization.
     }
 
+    public function testEachOptionalLimitIndependently(): void
+    {
+        mkdir($this->root.'/.workflow/items/E-001', 0777, true);
+        file_put_contents($this->root.'/.workflow/items/E-001/item.md', "---\nid: E-001\nkind: epic\nparent: null\n---\n");
+        $base = ['run', 'create', '--authorize-autonomous', '--goal', 'goal', '--criterion', 'criterion', '--action', 'decide', '--root', 'E-001'];
+        foreach ([
+            [[], null, null],
+            [['--expires-at', '2099-01-01T00:00:00Z'], '2099-01-01T00:00:00Z', null],
+            [['--max-roots', '1'], null, 1],
+            [['--expires-at', '2099-01-01T00:00:00Z', '--max-roots', '1'], '2099-01-01T00:00:00Z', 1],
+        ] as [$options, $expiry, $max]) {
+            [$exit, $id, $err] = $this->cli([...$base, ...$options]);
+            self::assertSame(0, $exit, $err);
+            [$exit, $json, $err] = $this->cli(['run', 'show', trim($id), '--json']);
+            self::assertSame(0, $exit, $err);
+            $data = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame(2, $data['version']);
+            self::assertSame(['expires_at' => $expiry, 'max_roots' => $max], $data['limits']);
+            self::assertTrue($data['authority_usable']);
+            self::assertSame(0, $this->cli(['run', 'report', trim($id), '--status', 'blocked', '--reason', 'pause', '--recovery', 'inspect'])[0]);
+            self::assertSame(0, $this->cli(['run', 'resume', trim($id), '--recovery', 'inspected'])[0]);
+        }
+        foreach ([['--expires-at', ''], ['--expires-at', 'bad'], ['--max-roots', '']] as $options) {
+            self::assertNotSame(0, $this->cli([...$base, ...$options])[0]);
+        }
+    }
+
     public function testVersion(): void
     {
         [$exit, $out, $err] = $this->cli(['--version']);
         self::assertSame(0, $exit, $err);
-        self::assertSame("workflow 5.9.0\n", $out);
+        self::assertSame("workflow 6.0.0\n", $out);
     }
 
     public function testProcessLockContentionUsesBarrier(): void
@@ -91,11 +118,11 @@ final class RunCommandTest extends WorkflowTestCase
         file_put_contents($this->root.'/.workflow/items/E-001/item.md', "---\nid: E-001\nkind: epic\nparent: null\n---\n");
         $options = ['--authorize-autonomous' => null, '--goal' => "<info>literal</info>\nline", '--criterion' => 'criterion', '--action' => 'decide', '--root' => 'E-001', '--expires-at' => '2099-01-01T00:00:00Z', '--max-roots' => '1'];
         $args = static function (array $opts): array { $result = ['run', 'create']; foreach ($opts as $key => $value) { $result[] = $key; if ($value !== null) $result[] = $value; } return $result; };
-        foreach (array_keys($options) as $missing) {
+        foreach (['--authorize-autonomous', '--goal', '--criterion', '--action', '--root'] as $missing) {
             $bad = $options; unset($bad[$missing]);
             self::assertNotSame(0, $this->cli($args($bad))[0], 'accepted missing '.$missing);
         }
-        foreach (['0', '01', '+1', '257', '999999999999999999999'] as $value) {
+        foreach (['', '0', '01', '+1', '257', '999999999999999999999'] as $value) {
             $bad = $options; $bad['--max-roots'] = $value;
             self::assertNotSame(0, $this->cli($args($bad))[0], $value);
         }

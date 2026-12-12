@@ -30,7 +30,9 @@ final class NewCommand extends BaseCommand
             ->addOption('parent', null, InputOption::VALUE_REQUIRED, 'Parent item ID (or none).')
             ->addOption('phase', null, InputOption::VALUE_REQUIRED, 'plan, explore, design, implement or verify.', Phase::Plan->value)
             ->addOption('priority', null, InputOption::VALUE_REQUIRED, 'Priority number; lower is sooner.', '2')
-            ->addOption('outcome', null, InputOption::VALUE_REQUIRED, 'One-sentence observable outcome.', '')
+            ->addOption('outcome', null, InputOption::VALUE_REQUIRED, 'One-sentence observable outcome.')
+            ->addOption('routine', null, InputOption::VALUE_NONE, 'Create a self-declared routine task or subtask; not approval or permission.')
+            ->addOption('acceptance', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Acceptance criterion (repeatable).')
             ->addOption('standalone-reason', null, InputOption::VALUE_REQUIRED, 'Why a parentless task stands alone.')
             ->addOption('owns', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Owned path (repeatable).')
             ->addOption('depends', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Dependency ID (repeatable).')
@@ -61,6 +63,18 @@ final class NewCommand extends BaseCommand
         }
 
         $depends = array_values(array_filter(array_map('trim', $input->getOption('depends'))));
+        $routine = (bool) $input->getOption('routine');
+        $title = trim((string) $input->getArgument('title'));
+        $outcomeOption = $input->getOption('outcome');
+        $outcome = trim((string) $outcomeOption);
+        $derivedOutcome = $routine && $outcomeOption === null;
+        if ($routine && ($title === '' || (!$derivedOutcome && $outcome === ''))) {
+            $output->writeln('<error>Routine creation requires a nonblank title and, when supplied, a nonblank outcome.</error>');
+            return self::INVALID;
+        }
+        if ($derivedOutcome) {
+            $outcome = $title;
+        }
 
         $now = Clock::now();
         $body = "## Plan\n\n## Design\n\n## Progress\n";
@@ -69,7 +83,7 @@ final class NewCommand extends BaseCommand
             id: $store->nextId($kind),
             kind: $kind,
             parent: $parent,
-            title: trim((string) $input->getArgument('title')),
+            title: $title,
             status: Status::Draft,
             phase: $phase,
             priority: (int) $input->getOption('priority'),
@@ -81,10 +95,10 @@ final class NewCommand extends BaseCommand
             verifiedAt: null,
             created: $now,
             updated: $now,
-            outcome: trim((string) $input->getOption('outcome')),
+            outcome: $outcome,
             scopeIn: [],
             scopeOut: [],
-            acceptance: [],
+            acceptance: array_values(array_filter(array_map('trim', $input->getOption('acceptance')), static fn (string $value): bool => $value !== '')),
             body: $body,
         );
 
@@ -92,23 +106,43 @@ final class NewCommand extends BaseCommand
         if ($standaloneReason !== '') {
             $item->extra['standalone_reason'] = $standaloneReason;
         }
+        if ($derivedOutcome) {
+            $item->extra['outcome_source'] = 'derived from caller-supplied title';
+        }
 
         try {
-            $store->create($item);
+            if ($routine) {
+                $store->createRoutine($item);
+            } else {
+                $store->create($item);
+            }
         } catch (WorkflowException $exception) {
-            $output->writeln('<error>'.$exception->getMessage().'</error>');
+            $output->writeln($exception->getMessage(), OutputInterface::OUTPUT_RAW);
 
             return self::INVALID;
         }
         $this->refreshBoard($input, $output);
 
         if ($input->getOption('json')) {
-            $this->writeJson($output, ['id' => $item->id, 'status' => $item->status->value, 'path' => $store->itemPath($item->id)]);
+            $result = ['id' => $item->id, 'status' => $item->status->value, 'path' => $store->itemPath($item->id)];
+            if ($routine) {
+                $result['routine_assessment'] = 'current; not approval or permission';
+                $result['outcome_source'] = $derivedOutcome ? 'derived from caller-supplied title' : 'caller-supplied outcome';
+            }
+            $this->writeJson($output, $result);
 
             return self::SUCCESS;
         }
 
         $output->writeln(sprintf('Created %s (%s) at .workflow/items/%s/item.md', $item->id, $item->kind->value, $item->id));
+        if ($routine) {
+            if ($derivedOutcome) {
+                $output->writeln('Outcome derived from caller-supplied title; no acceptance criterion was invented.');
+            }
+            $output->writeln('Routine assessment recorded: not approval or permission. Follow any applicable independent or review gates.');
+            $output->writeln('An available self-check route records self-attested evidence and a check-time hash with workflow close --self-check and --checked-sha256.');
+            return self::SUCCESS;
+        }
         $output->writeln('Next: fill outcome/scope/acceptance, then run "workflow approve '.$item->id.'".');
 
         return self::SUCCESS;

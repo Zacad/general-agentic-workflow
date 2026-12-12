@@ -12,13 +12,15 @@ questions and `ui-ux-design` for interface direction.
 
 ## Inputs and responsibilities
 
-- Run `workflow brief <id> --for explorer`; read its Plan, relevant parent
-  Design, assigned question, sources and artifact target.
-- Confirm the item and source revision before reviewing; if the record or the
-  sources changed after the brief, report that instead of assessing stale
-  evidence.
-- Inspect primary sources yourself. Separate observations, sourced facts,
-  inferences and unknowns. Stay within the assigned dimension and stop condition.
+- For an assigned tracked item run `workflow brief <id> --for explorer`; read
+  its Plan, relevant parent Design, assigned question, sources and artifact
+  target. For other assignments use the actual bounded question and authority.
+- Check item and source revisions; report changes after the brief rather than
+  assessing stale evidence. Inspect primary sources yourself, separating facts,
+  observations, inferences and unknowns within the assigned dimension and stop condition.
+- Distinguish unsupported capability from an actual host/harness denial and
+  from a narrower child-dispatch restriction. Return the latter to its author;
+  never probe or bypass a denial, or infer permission from availability.
 - Write one focused evidence artifact at the assigned repository-relative
   `.workflow/items/<ID>/outputs/` path unless another owned path is specified.
   Name sources, checks and limits; report missing evidence honestly.

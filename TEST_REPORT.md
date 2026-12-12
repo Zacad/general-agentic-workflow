@@ -1,5 +1,9 @@
 # Workflow Enhancements - End-to-End Test Report v5.2.0
 
+> Current-status note (2026-12-06): This historical v5.2.0 report's counts,
+> results and recommendations are not evidence of a current test run.
+> See [AGENTS.md](AGENTS.md) for current rules.
+
 ## Executive Summary
 
 All three workflow enhancements have been successfully implemented, tested, and simplified:

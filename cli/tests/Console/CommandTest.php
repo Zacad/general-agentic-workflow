@@ -7,6 +7,7 @@ namespace Workflow\Tests\Console;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Workflow\Console\Application;
+use Workflow\Domain\FrontMatter;
 use Workflow\Store\ItemStore;
 use Workflow\Tests\WorkflowTestCase;
 
@@ -118,15 +119,22 @@ final class CommandTest extends WorkflowTestCase
         $this->runCli(['command' => 'set', 'id' => $task, 'assignments' => ['acceptance=A different criterion']]);
 
         [$exit, $output] = $this->runCli(['command' => 'validate']);
-        self::assertSame(1, $exit);
+        self::assertSame(0, $exit);
         self::assertStringContainsString('approval is stale', $output);
 
         [$exit, $output] = $this->runCli(['command' => 'brief', 'id' => $task]);
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('STALE (recorded approval does not cover current scope)', $output);
+        self::assertStringContainsString('Packet access is not permission', $output);
+        [$exit, $output] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => 'orchestrator']);
         self::assertSame(0, $exit);
         self::assertStringContainsString('STALE', $output);
 
         // Re-approval restores readiness.
         $this->runCli(['command' => 'approve', 'id' => $task, '--by' => 'adam']);
+        [$exit, $output] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => 'worker']);
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('approval: current', $output);
         [$exit] = $this->runCli(['command' => 'validate']);
         self::assertSame(0, $exit);
     }
@@ -154,7 +162,7 @@ final class CommandTest extends WorkflowTestCase
         self::assertStringContainsString('artifacts:', $item);
     }
 
-    public function testReadyRespectsDependenciesAndApproval(): void
+    public function testReadyRespectsDependenciesAndReportsApprovalHistory(): void
     {
         $this->runCli(['command' => 'init', '--name' => 'test']);
 
@@ -183,25 +191,25 @@ final class CommandTest extends WorkflowTestCase
         self::assertContains($a, array_column($ready, 'id'));
         self::assertNotContains($b, array_column($ready, 'id'));
 
-        // Completing A makes B ready once its own design approval is recorded.
+        // Completing A makes B schedulable without inventing a Design approval.
         $this->runCli(['command' => 'close', 'id' => $a, '--status' => 'done', '--force' => true, '--direct' => true, '--reason' => 'test setup']);
         [, $output] = $this->runCli(['command' => 'ready', '--json' => true]);
         $ready = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
-        self::assertNotContains($b, array_column($ready, 'id'));
+        self::assertContains($b, array_column($ready, 'id'));
 
         $this->runCli(['command' => 'design', 'id' => $b, '--text' => 'Design B.', '--approve' => true]);
         [, $output] = $this->runCli(['command' => 'ready', '--json' => true]);
         $ready = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
         self::assertContains($b, array_column($ready, 'id'));
 
-        // A stale approval withholds B again.
+        // A stale approval remains visible without withholding B.
         $this->runCli(['command' => 'set', 'id' => $b, 'assignments' => ['acceptance=changed']]);
         [, $output] = $this->runCli(['command' => 'ready', '--json' => true]);
         $ready = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
-        self::assertNotContains($b, array_column($ready, 'id'));
+        self::assertContains($b, array_column($ready, 'id'));
     }
 
-    public function testDesignApprovalGateRefusesWorkerBriefsUntilDesignApprovalIsCurrent(): void
+    public function testWorkerBriefReportsOptionalDesignApprovalHistory(): void
     {
         $this->runCli(['command' => 'init', '--name' => 'test']);
         [, $output] = $this->runCli(['command' => 'new', 'title' => 'Epic', '--kind' => 'epic']);
@@ -211,34 +219,32 @@ final class CommandTest extends WorkflowTestCase
         $this->runCli(['command' => 'set', 'id' => $task, 'assignments' => ['acceptance=Criterion']]);
         $this->runCli(['command' => 'approve', 'id' => $task]);
 
-        // The worker packet is refused with the reason and the hint; JSON
-        // carries the refusal too. Other roles keep their packets.
+        // The packet reports absent approval without treating access as permission.
         [$exit, $output] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => 'worker']);
-        self::assertSame(2, $exit, $output);
-        self::assertStringContainsString('design not approved', $output);
-        self::assertStringContainsString('workflow design '.$task.' --approve', $output);
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('design_approval: none', $output);
+        self::assertStringContainsString('Packet access is not permission', $output);
 
         [$exit, $json] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => 'worker', '--json' => true]);
-        self::assertSame(2, $exit, $json);
-        $refusal = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
-        self::assertTrue($refusal['is_refusal']);
-        self::assertSame('design not approved', $refusal['reason']);
-        self::assertSame('workflow design '.$task.' --approve', $refusal['hint']);
+        self::assertSame(0, $exit, $json);
+        $packet = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('none', $packet['design_approval']);
+        self::assertStringContainsString('Packet access is not permission', $packet['coordination_notice']);
 
         foreach (['orchestrator', 'explorer', 'verifier'] as $role) {
             [$exit] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => $role]);
             self::assertSame(0, $exit, $role);
         }
 
-        // ready excludes the item; status shows the waiting reason.
+        // Ready and status show the schedulable item and its missing Design.
         [, $output] = $this->runCli(['command' => 'ready', '--json' => true]);
-        self::assertNotContains($task, array_column(json_decode($output, true, flags: JSON_THROW_ON_ERROR), 'id'));
+        self::assertContains($task, array_column(json_decode($output, true, flags: JSON_THROW_ON_ERROR), 'id'));
         [, $output] = $this->runCli(['command' => 'status', '--json' => true]);
-        $waiting = json_decode($output, true, flags: JSON_THROW_ON_ERROR)['waiting'];
-        $row = $waiting[array_search($task, array_column($waiting, 'item'), true)];
-        self::assertSame('design not approved', $row['reason']);
+        $ready = json_decode($output, true, flags: JSON_THROW_ON_ERROR)['ready'];
+        $row = $ready[array_search($task, array_column($ready, 'item'), true)];
+        self::assertSame('missing', $row['design_presence']);
 
-        // Recording design approval clears the gate everywhere.
+        // Optional approval is visible everywhere.
         $this->runCli(['command' => 'design', 'id' => $task, '--text' => 'Task design.', '--approve' => true, '--by' => 'adam']);
         [, $output] = $this->runCli(['command' => 'ready', '--json' => true]);
         self::assertContains($task, array_column(json_decode($output, true, flags: JSON_THROW_ON_ERROR), 'id'));
@@ -254,12 +260,12 @@ final class CommandTest extends WorkflowTestCase
         // Any Design change stales the approval again.
         $this->runCli(['command' => 'design', 'id' => $task, '--text' => 'Revised design.']);
         [$exit, $output] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => 'worker']);
-        self::assertSame(2, $exit, $output);
-        self::assertStringContainsString('stale design approval', $output);
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('STALE (recorded approval does not cover current Design)', $output);
 
         [$exit, $output] = $this->runCli(['command' => 'validate']);
-        self::assertSame(1, $exit);
-        self::assertStringContainsString('design approval is stale', $output);
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('Design approval is stale', $output);
 
         // Re-approval of the current Design restores a clean project.
         $this->runCli(['command' => 'design', 'id' => $task, '--text' => 'Revised design.', '--approve' => true]);
@@ -416,12 +422,12 @@ final class CommandTest extends WorkflowTestCase
         $this->runCli(['command' => 'set', 'id' => $id, 'assignments' => ['status=in-progress', 'phase=implement']]);
 
         [, $output] = $this->runCli(['command' => 'brief', 'id' => $id]);
-        self::assertStringContainsString('no plan recorded', $output);
+        self::assertStringContainsString('no Plan recorded', $output);
 
         $this->runCli(['command' => 'plan', 'id' => $id, '--text' => '1. Do the work.']);
 
         [, $output] = $this->runCli(['command' => 'brief', 'id' => $id]);
-        self::assertStringNotContainsString('no plan recorded', $output);
+        self::assertStringNotContainsString('no Plan recorded', $output);
     }
 
     public function testStatusCapsLongSections(): void
@@ -497,7 +503,7 @@ final class CommandTest extends WorkflowTestCase
         foreach ([
             ['command' => 'status', '--json' => true],
             ['command' => 'ready', '--json' => true],
-            ['command' => 'brief', 'id' => $task, '--json' => true],
+            ['command' => 'brief', 'id' => $task, '--for' => 'orchestrator', '--json' => true],
             ['command' => 'deps', 'id' => $task, '--json' => true],
             ['command' => 'validate', '--json' => true],
         ] as $input) {
@@ -506,6 +512,12 @@ final class CommandTest extends WorkflowTestCase
             $decoded = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
             self::assertIsArray($decoded);
         }
+
+        [$exit, $output] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => 'worker', '--json' => true]);
+        self::assertSame(0, $exit, $output);
+        $packet = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame([$epic.' (todo)'], $packet['dependencies']);
+        self::assertStringContainsString('Packet access is not permission', $packet['coordination_notice']);
 
         [$exit, $output] = $this->runCli(['command' => 'deps', '--graph' => true]);
         self::assertSame(0, $exit);
@@ -634,18 +646,22 @@ final class CommandTest extends WorkflowTestCase
         [, $output] = $this->runCli(['command' => 'new', 'title' => 'Task', '--kind' => 'task', '--parent' => $epic]);
         $task = $this->idFrom($output);
         $this->runCli(['command' => 'plan', 'id' => $task, '--text' => 'Task plan.']);
-        $this->runCli(['command' => 'set', 'id' => $task, 'assignments' => ['status=in-progress', 'phase=implement']]);
+        [$exit, $refusal] = $this->runCli(['command' => 'set', 'id' => $task, 'assignments' => ['status=in-progress', 'phase=implement']]);
+        self::assertSame(2, $exit);
+        self::assertStringContainsString('implementation marker requires a syntactically present recorded Design', $refusal);
 
         [$exit, $output] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => 'worker']);
         self::assertSame(0, $exit);
         self::assertStringContainsString('parent design:', $output);
         self::assertStringContainsString('Epic architecture.', $output);
-        self::assertStringContainsString('no design recorded', $output);
+        self::assertStringContainsString('no syntactically present Design', $output);
 
         $this->runCli(['command' => 'design', 'id' => $task, '--text' => 'Task design.']);
+        [$exit] = $this->runCli(['command' => 'set', 'id' => $task, 'assignments' => ['status=in-progress', 'phase=implement']]);
+        self::assertSame(0, $exit);
         [, $output] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => 'worker']);
         self::assertStringContainsString('Task design.', $output);
-        self::assertStringNotContainsString('no design recorded', $output);
+        self::assertStringNotContainsString('no syntactically present Design', $output);
     }
 
     public function testExplorerBriefWarnsWhenPlanIsMissing(): void
@@ -656,7 +672,7 @@ final class CommandTest extends WorkflowTestCase
         $this->runCli(['command' => 'set', 'id' => $id, 'assignments' => ['status=in-progress', 'phase=explore']]);
 
         [, $output] = $this->runCli(['command' => 'brief', 'id' => $id, '--for' => 'explorer']);
-        self::assertStringContainsString('no plan recorded', $output);
+        self::assertStringContainsString('no Plan recorded', $output);
     }
 
     public function testCloseWarnsButDoesNotRefuseWhenDesignIsMissing(): void
@@ -776,44 +792,55 @@ final class CommandTest extends WorkflowTestCase
         self::assertStringNotContainsString('pierwszy', $body);
     }
 
-    public function testReplacingASectionCollapsesAnExistingDuplicate(): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('itemFormats')]
+    public function testReplacingASectionCollapsesAnExistingDuplicate(string $format): void
     {
         $this->runCli(['command' => 'init', '--name' => 'test']);
         [, $output] = $this->runCli(['command' => 'new', 'title' => 'Task', '--kind' => 'task']);
         $id = $this->idFrom($output);
         $path = $this->root.'/.workflow/items/'.$id.'/item.md';
 
-        $body = (string) file_get_contents($path);
+        $parsed = FrontMatter::parse((string) file_get_contents($path));
+        $body = $parsed['body'];
         $body = str_replace("## Design", "## Plan\n\nstary plan\n\n## Design", $body);
-        file_put_contents($path, $body);
+        file_put_contents($path, $format === 'legacy' ? FrontMatter::render($parsed['data'], $body) : FrontMatter::renderV2($parsed['data'], $body));
 
-        $this->runCli(['command' => 'plan', 'id' => $id, '--text' => 'nowy plan']);
+        [$exit] = $this->runCli(['command' => 'plan', 'id' => $id, '--text' => 'nowy plan']);
+        self::assertSame(0, $exit);
 
-        $body = (string) file_get_contents($path);
+        $body = FrontMatter::parse((string) file_get_contents($path))['body'];
         self::assertSame(1, substr_count($body, '## Plan'));
         self::assertStringContainsString('nowy plan', $body);
         self::assertStringNotContainsString('stary plan', $body);
     }
 
-    public function testValidateWarnsAboutDuplicateAndUnexpectedHeadings(): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('itemFormats')]
+    public function testValidateWarnsAboutDuplicateAndUnexpectedHeadings(string $format): void
     {
         $this->runCli(['command' => 'init', '--name' => 'test']);
         [, $output] = $this->runCli(['command' => 'new', 'title' => 'Task', '--kind' => 'task']);
         $id = $this->idFrom($output);
         $path = $this->root.'/.workflow/items/'.$id.'/item.md';
 
-        $body = (string) file_get_contents($path);
+        $parsed = FrontMatter::parse((string) file_get_contents($path));
+        $body = $parsed['body'];
         $body = str_replace(
             "## Design",
             "## Plan\n\nduplicate\n\n## 1. Not a section\n\n## Design",
             $body,
         );
-        file_put_contents($path, $body);
+        file_put_contents($path, $format === 'legacy' ? FrontMatter::render($parsed['data'], $body) : FrontMatter::renderV2($parsed['data'], $body));
 
         [$exit, $output] = $this->runCli(['command' => 'validate']);
         self::assertSame(0, $exit);
         self::assertStringContainsString('## Plan appears 2 times', $output);
         self::assertStringContainsString('unexpected top-level heading "## 1. Not a section"', $output);
+    }
+
+    public static function itemFormats(): iterable
+    {
+        yield 'legacy' => ['legacy'];
+        yield 'v2' => ['v2'];
     }
 
     public function testInitAdvisesFillingTheProjectDocuments(): void
@@ -1029,32 +1056,38 @@ final class CommandTest extends WorkflowTestCase
         );
     }
 
-    public function testCloseGateRequiresReviewHoldAndConfirmationForTasks(): void
+    public function testOrdinaryCloseAllowsTasksAndSubtasksInOpenStates(): void
     {
         $this->runCli(['command' => 'init', '--name' => 'test']);
-        [, $output] = $this->runCli(['command' => 'new', 'title' => 'Gated', '--kind' => 'task', '--standalone-reason' => 'Gate test']);
-        $id = $this->idFrom($output);
-        $this->runCli(['command' => 'approve', 'id' => $id]);
-        $this->runCli(['command' => 'set', 'id' => $id, 'assignments' => ['status=in-progress']]);
-
-        [$exit, $text] = $this->runCli(['command' => 'close', 'id' => $id, '--force' => true]);
-        self::assertSame(1, $exit, $text);
-        self::assertStringContainsString('not review', $text);
-        self::assertStringContainsString('status=review', $text);
-
-        [$exit, $text] = $this->runCli(['command' => 'close', 'id' => $id, '--force' => true, '--direct' => true]);
-        self::assertSame(1, $exit, $text);
-        self::assertStringContainsString('--direct needs --reason', $text);
-
-        $this->runCli(['command' => 'set', 'id' => $id, 'assignments' => ['status=review']]);
-        [$exit, $text] = $this->runCli(['command' => 'close', 'id' => $id, '--force' => true]);
-        self::assertSame(1, $exit, $text);
-        self::assertStringContainsString('--confirmation', $text);
-
-        [$exit, $text] = $this->runCli(['command' => 'close', 'id' => $id, '--force' => true, '--confirmation' => 'user: accepted']);
+        $store = new ItemStore($this->root);
+        $store->create(\Workflow\Domain\Item::fromArray([
+            'id' => 'T-900', 'kind' => 'task', 'parent' => null, 'standalone_reason' => 'fixture', 'title' => 'parent',
+        ], ''));
+        foreach (['task', 'subtask'] as $kind) {
+            foreach (['draft', 'todo', 'in-progress', 'review'] as $index => $status) {
+                $id = ($kind === 'task' ? 'T-' : 'S-').(100 + $index);
+                $store->create(\Workflow\Domain\Item::fromArray([
+                    'id' => $id, 'kind' => $kind, 'parent' => $kind === 'task' ? null : 'T-900',
+                    'standalone_reason' => $kind === 'task' ? 'fixture' : null,
+                    'title' => 'fixture', 'status' => $status,
+                ], ''));
+                [$exit, $json] = $this->runCli(['command' => 'close', 'id' => $id, '--json' => true]);
+                self::assertSame(0, $exit, $json);
+                self::assertFalse(json_decode($json, true, flags: JSON_THROW_ON_ERROR)['verified']);
+                $body = $store->load($id)->body;
+                self::assertStringNotContainsString('Accepted:', $body);
+                self::assertStringNotContainsString('Verification exception:', $body);
+            }
+        }
+        $store->create(\Workflow\Domain\Item::fromArray([
+            'id' => 'T-901', 'kind' => 'task', 'parent' => null, 'standalone_reason' => 'fixture', 'title' => 'flags',
+        ], ''));
+        [$exit, $text] = $this->runCli(['command' => 'close', 'id' => 'T-901', '--force' => true, '--direct' => true, '--confirmation' => 'user: accepted']);
         self::assertSame(0, $exit, $text);
-        $body = (new \Workflow\Store\ItemStore($this->root))->load($id)->body;
+        $body = $store->load('T-901')->body;
         self::assertStringContainsString('Accepted: user: accepted', $body);
+        self::assertStringContainsString('Direct close explicitly requested', $body);
+        self::assertStringContainsString('Verification exception: explicit --force', $body);
     }
 
     public function testCloseGateExemptsCancellation(): void
@@ -1081,8 +1114,8 @@ final class CommandTest extends WorkflowTestCase
         ]);
         self::assertSame(0, $exit, $text);
         self::assertStringContainsString('workflow close '.$id, $text);
-        self::assertStringContainsString('workflow set '.$id.' status=review', $text);
-        self::assertStringContainsString('workflow log '.$id, $text);
+        self::assertStringContainsString('applicable review, acceptance, run and external gates', $text);
+        self::assertStringNotContainsString('workflow set '.$id.' status=review', $text);
 
         [$exit, $json] = $this->runCli([
             'command' => 'result',

@@ -9,6 +9,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Workflow\Domain\Item;
 use Workflow\Domain\Status;
+use Workflow\Read\ProjectView;
 use Workflow\Support\Clock;
 use Workflow\Support\Text;
 
@@ -65,21 +66,25 @@ final class StatusCommand extends BaseCommand
         if ($input->getOption('json')) {
             $data = [
                 'project' => basename($store->root()),
-                'active' => array_map(fn (Item $item): array => $this->itemSummary($item), $active),
-                'drafts' => array_map(fn (Item $item): array => $this->itemSummary($item), $drafts),
-                'review' => array_map(fn (Item $item): array => $this->itemSummary($item), $review),
+                'active' => array_map(fn (Item $item): array => $this->itemSummary($item) + ProjectView::designAdvisory($item) + ['routine_assessment' => $view->routineLabel($item)], $active),
+                'drafts' => array_map(fn (Item $item): array => $this->itemSummary($item) + ProjectView::designAdvisory($item) + ['routine_assessment' => $view->routineLabel($item)], $drafts),
+                'review' => array_map(fn (Item $item): array => $this->itemSummary($item) + ProjectView::designAdvisory($item) + ['routine_assessment' => $view->routineLabel($item)], $review),
                 'ready' => array_map(static fn (array $row): array => [
                     'item' => $row['item']->id,
                     'title' => $row['item']->title,
                     'depends_on' => $row['item']->dependsOn,
                     'owns' => $row['item']->owns,
                     'overlaps' => $row['overlaps'],
-                ], $readyRows),
+                    'warnings' => $row['warnings'],
+                    'routine_assessment' => $view->routineLabel($row['item']),
+                ] + ProjectView::designAdvisory($row['item']), $readyRows),
                 'waiting' => array_map(static fn (array $row): array => [
                     'item' => $row[0]->id,
                     'title' => $row[0]->title,
                     'reason' => $row[1],
-                ], $waiting),
+                    'routine_assessment' => $view->routineLabel($row[0]),
+                    'warnings' => $view->historyWarnings($row[0]),
+                ] + ProjectView::designAdvisory($row[0]), $waiting),
                 'decisions' => array_map(fn (Item $item): array => $this->itemSummary($item), $decisions),
                 'counts' => $counts,
             ];
@@ -102,7 +107,7 @@ final class StatusCommand extends BaseCommand
                 $item->id,
                 $item->kind->value,
                 Text::truncate($item->title, 60),
-            ).'  (awaiting scope + approval)', $summaryLimit);
+            ), $summaryLimit, $view);
         }
 
         $this->section($output, 'active', $active, static function (Item $item): string {
@@ -111,12 +116,12 @@ final class StatusCommand extends BaseCommand
             $needs = ($item->lastResult['status'] ?? null) === 'needs-decision' ? '  needs: decision' : '';
 
             return trim(sprintf('%-7s %-9s %-4s %s%s', $item->id, $role !== '' ? $role : '—', $age, Text::truncate($item->title, 60), $needs));
-        }, $activeLimit);
+        }, $activeLimit, $view);
 
         if ($review !== []) {
             $this->section($output, 'review', $review, static function (Item $item): string {
                 return sprintf('%-7s %-4s %s', $item->id, Clock::age((string) ($item->updated)), Text::truncate($item->title, 60));
-            }, $summaryLimit);
+            }, $summaryLimit, $view);
         }
 
         if ($readyRows !== []) {
@@ -131,7 +136,12 @@ final class StatusCommand extends BaseCommand
                 if ($row['overlaps'] !== []) {
                     $suffix .= '  overlap:'.implode(',', $row['overlaps']);
                 }
+                $suffix .= '  routine_assessment: '.$view->routineLabel($item);
                 $output->writeln(sprintf('  %-7s %s  %s', $item->id, Text::truncate($item->title, 60), $suffix));
+                $this->designAdvisoryText($output, $item);
+                foreach ($row['warnings'] as $warning) {
+                    $output->writeln('  warning: '.$item->id.' '.$warning, OutputInterface::OUTPUT_RAW);
+                }
             }
             $this->moreLine($output, count($readyRows), $summaryLimit ?? count($readyRows));
         }
@@ -140,7 +150,11 @@ final class StatusCommand extends BaseCommand
             $output->writeln('');
             $output->writeln(sprintf('waiting (%d)', count($waiting)));
             foreach (array_slice($waiting, 0, $summaryLimit) as [$item, $reason]) {
-                $output->writeln(sprintf('  %-7s %s  %s', $item->id, Text::truncate($item->title, 60), $reason));
+                $output->writeln(sprintf('  %-7s %s  %s  routine_assessment: %s', $item->id, Text::truncate($item->title, 60), $reason, $view->routineLabel($item)));
+                $this->designAdvisoryText($output, $item);
+                foreach ($view->historyWarnings($item) as $warning) {
+                    $output->writeln('  warning: '.$item->id.' '.$warning, OutputInterface::OUTPUT_RAW);
+                }
             }
             $this->moreLine($output, count($waiting), $summaryLimit ?? count($waiting));
         }
@@ -184,7 +198,7 @@ final class StatusCommand extends BaseCommand
      * @param list<Item>             $items
      * @param callable(Item): string $line
      */
-    private function section(OutputInterface $output, string $label, array $items, callable $line, ?int $limit = null): void
+    private function section(OutputInterface $output, string $label, array $items, callable $line, ?int $limit = null, ?ProjectView $view = null): void
     {
         if ($items === []) {
             return;
@@ -197,9 +211,24 @@ final class StatusCommand extends BaseCommand
         $output->writeln(sprintf('%s (%d)', $label, $total));
         foreach ($shown as $item) {
             $output->writeln('  '.$line($item));
+            if ($item->status->isOpen()) {
+                $this->designAdvisoryText($output, $item);
+                if ($view !== null) {
+                    $output->writeln('    routine_assessment: '.$view->routineLabel($item), OutputInterface::OUTPUT_RAW);
+                }
+            }
         }
 
         $this->moreLine($output, $total, count($shown));
+    }
+
+    private function designAdvisoryText(OutputInterface $output, Item $item): void
+    {
+        $advisory = ProjectView::designAdvisory($item);
+        $output->writeln('    design_presence: '.$advisory['design_presence'], OutputInterface::OUTPUT_RAW);
+        if ($advisory['implementation_start_warning'] !== null) {
+            $output->writeln('    warning: '.$advisory['implementation_start_warning'], OutputInterface::OUTPUT_RAW);
+        }
     }
 
     private function moreLine(OutputInterface $output, int $total, int $shown): void

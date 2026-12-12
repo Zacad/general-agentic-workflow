@@ -6,10 +6,14 @@ namespace Workflow\Tests\Console;
 
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Workflow\Console\Application;
 use Workflow\Domain\Approval;
 use Workflow\Domain\FrontMatter;
 use Workflow\Domain\Item;
+use Workflow\Read\ProjectView;
+use Workflow\Store\ItemStore;
+use Workflow\Validate\ItemValidator;
 use Workflow\Tests\WorkflowTestCase;
 
 final class CoordinationProjectionTest extends WorkflowTestCase
@@ -196,6 +200,175 @@ final class CoordinationProjectionTest extends WorkflowTestCase
             ['command' => 'validate', '--json' => true],
         ] as $input) {
             $this->runCli($input);
+        }
+        self::assertSame($before, $this->tree());
+    }
+
+    public function testReadyStatusAndBriefShareSyntacticAdvisory(): void
+    {
+        $this->seed();
+        $path = $this->root.'/.workflow/items/T-201/item.md';
+        foreach ([
+            ["## Design\n<!--\n## Progress\nhidden -->", 'missing'],
+            ["## Design\n## Design\nlater", 'missing'],
+            ["## Design\n\nTBD", 'present'],
+            ["## Design\n\nChosen approach", 'present'],
+        ] as [$body, $expected]) {
+            $parsed = FrontMatter::parse((string) file_get_contents($path));
+            $item = Item::fromArray($parsed['data'], $body);
+            $parsed['data']['design_approval'] = Approval::forDesign(self::AT, 'user', $item->designHash())->toArray();
+            file_put_contents($path, FrontMatter::render($parsed['data'], $body));
+            $ready = json_decode($this->runCli(['command' => 'ready', '--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+            $row = array_values(array_filter($ready, static fn (array $r): bool => $r['id'] === 'T-201'))[0];
+            $status = json_decode($this->runCli(['command' => 'status', '--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+            $statusRow = array_values(array_filter($status['ready'], static fn (array $r): bool => $r['item'] === 'T-201'))[0];
+            $brief = json_decode($this->runCli(['command' => 'brief', 'id' => 'T-201', '--for' => 'worker', '--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+            foreach ([$row, $statusRow, $brief] as $projection) {
+                self::assertSame($expected, $projection['design_presence']);
+                self::assertSame($expected === 'missing' ? 'no syntactically present Design; participating implementation starts require one; design work remains possible.' : null, $projection['implementation_start_warning']);
+            }
+            foreach ([['command' => 'ready', '--all' => true], ['command' => 'status', '--all' => true], ['command' => 'brief', 'id' => 'T-201', '--for' => 'worker']] as $input) {
+                self::assertStringContainsString('design_presence: '.$expected, $this->runCli($input));
+            }
+        }
+    }
+
+    public function testValidatorRetainsItsDistinctLegacyDesignWarning(): void
+    {
+        $this->seed();
+        $path = $this->root.'/.workflow/items/T-101/item.md';
+        $parsed = FrontMatter::parse((string) file_get_contents($path));
+        $parsed['data']['phase'] = 'implement';
+        $body = "## Design\n\n<!-- comment only -->\n";
+        file_put_contents($path, FrontMatter::render($parsed['data'], $body));
+        $store = new ItemStore($this->root);
+        $item = $store->load('T-101');
+        self::assertSame('missing', ProjectView::designAdvisory($item)['design_presence']);
+        self::assertNotSame('', $item->section('Design'));
+        $warnings = (new ItemValidator($store))->validate()->warnings;
+        self::assertNotContains('T-101: implement without a design; run "workflow design T-101".', $warnings);
+        $epic = Item::fromArray(['id' => 'E-999', 'kind' => 'epic'], '');
+        self::assertSame('not-applicable', ProjectView::designAdvisory($epic)['design_presence']);
+    }
+
+    public static function projectionMatrix(): iterable
+    {
+        foreach (['task', 'subtask', 'epic'] as $kind) {
+            foreach (['flat', 'nested'] as $layout) {
+                foreach (['draft', 'todo', 'in-progress', 'review'] as $status) {
+                    foreach (['missing', 'present'] as $presence) {
+                        yield "$kind $layout $status $presence" => [$kind, $layout, $status, $presence];
+                    }
+                }
+            }
+        }
+    }
+
+    #[DataProvider('projectionMatrix')]
+    public function testProjectionAgreementAcrossKindStatusAndLayout(string $kind, string $layout, string $status, string $presence): void
+    {
+        $id = match ($kind) { 'task' => 'T-900', 'subtask' => 'S-900', default => 'E-900' };
+        $parent = match ($kind) { 'task' => 'E-901', 'subtask' => 'T-901', default => null };
+        foreach ([
+            ['E-901', 'epic', null],
+            ['T-901', 'task', 'E-901'],
+        ] as [$parentId, $parentKind, $parentParent]) {
+            $dir = $this->root.'/.workflow/items/'.$parentId;
+            mkdir($dir, 0777, true);
+            file_put_contents($dir.'/item.md', FrontMatter::render(
+                ['id' => $parentId, 'kind' => $parentKind, 'parent' => $parentParent, 'title' => 'Parent'],
+                "## Design\n\nParent design\n",
+            ));
+        }
+        $body = $presence === 'present'
+            ? "## Design\n\n```c\n# include <stdio.h>\n```\n"
+            : "## Design\n\n<!-- only comment -->\n";
+        $data = ['id' => $id, 'kind' => $kind, 'parent' => $parent, 'title' => 'Projection target', 'status' => $status];
+        $item = Item::fromArray($data, $body);
+        $data['approval'] = (new Approval(self::AT, 'user', $item->scopeHash()))->toArray();
+        if ($kind !== 'epic') {
+            $data['design_approval'] = Approval::forDesign(self::AT, 'user', $item->designHash())->toArray();
+        }
+        $prefix = $layout === 'flat' || $kind === 'epic' ? '' : ($kind === 'task' ? 'E-901/' : 'E-901/T-901/');
+        $dir = $this->root.'/.workflow/items/'.$prefix.$id;
+        if (!is_dir($dir)) {
+            mkdir($dir, 0777, true);
+        }
+        file_put_contents($dir.'/item.md', FrontMatter::render($data, $body));
+        $expected = $kind === 'epic' ? 'not-applicable' : $presence;
+        $warning = $expected === 'missing' ? ProjectView::MISSING_DESIGN_WARNING : null;
+        $packet = json_decode($this->runCli(['command' => 'brief', 'id' => $id, '--for' => 'orchestrator', '--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+        $statusData = json_decode($this->runCli(['command' => 'status', '--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+        $group = match ($status) { 'draft' => 'drafts', 'todo' => 'ready', 'in-progress' => 'active', 'review' => 'review' };
+        $statusRows = array_values(array_filter($statusData[$group], static fn (array $row): bool => ($row['id'] ?? $row['item']) === $id));
+        self::assertCount(1, $statusRows);
+        foreach ([$packet, $statusRows[0]] as $projection) {
+            self::assertSame($expected, $projection['design_presence']);
+            self::assertSame($warning, $projection['implementation_start_warning']);
+        }
+        self::assertStringContainsString('design_presence: '.$expected, $this->runCli(['command' => 'status', '--all' => true]));
+        self::assertStringContainsString('design_presence: '.$expected, $this->runCli(['command' => 'brief', 'id' => $id, '--for' => 'orchestrator']));
+        if ($status === 'todo') {
+            $ready = json_decode($this->runCli(['command' => 'ready', '--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+            $rows = array_values(array_filter($ready, static fn (array $row): bool => $row['id'] === $id));
+            self::assertCount(1, $rows);
+            self::assertSame($expected, $rows[0]['design_presence']);
+            self::assertSame($warning, $rows[0]['implementation_start_warning']);
+            self::assertStringContainsString('design_presence: '.$expected, $this->runCli(['command' => 'ready', '--all' => true]));
+        }
+    }
+    public static function openPacketCases(): iterable
+    {
+        foreach (['task', 'subtask', 'epic'] as $kind) {
+            foreach (['draft', 'todo', 'in-progress', 'review'] as $status) {
+                yield "$kind $status" => [$kind, $status];
+            }
+        }
+    }
+
+    #[DataProvider('openPacketCases')]
+    public function testMissingPlanAndDraftRemainFactualAcrossPackets(string $kind, string $status): void
+    {
+        $id = match ($kind) { 'task' => 'T-901', 'subtask' => 'S-901', default => 'E-901' };
+        $data = ['id' => $id, 'kind' => $kind, 'title' => 'Fixture', 'status' => $status,
+            'phase' => $kind === 'epic' ? 'verify' : 'design'];
+        if ($kind === 'epic' && $status === 'todo') {
+            $data['approval'] = (new Approval(self::AT, 'fixture', Item::fromArray($data, '')->scopeHash()))->toArray();
+        }
+        if ($kind === 'subtask') {
+            $data['parent'] = 'T-900';
+            $parentDir = $this->root.'/.workflow/items/T-900';
+            mkdir($parentDir, 0777, true);
+            file_put_contents($parentDir.'/item.md', FrontMatter::render(['id' => 'T-900', 'kind' => 'task', 'title' => 'Parent'], ''));
+        }
+        $dir = $this->root.'/.workflow/items/'.$id;
+        mkdir($dir, 0777, true);
+        file_put_contents($dir.'/item.md', FrontMatter::render($data, ''));
+        file_put_contents($this->root.'/.workflow/board.html', "fixture board\n");
+        $before = $this->tree();
+        $advisory = 'no Plan recorded; this is advisory, not a CLI prerequisite for delegation; applicable requirements may still apply.';
+        foreach (['worker', 'explorer', 'verifier'] as $role) {
+            $args = ['command' => 'brief', 'id' => $id, '--for' => $role];
+            $text = $this->runCli($args);
+            $packet = json_decode($this->runCli($args + ['--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame('', $packet['plan']);
+            self::assertSame($advisory, $packet['plan_advisory']);
+            self::assertStringContainsString('warning: '.$advisory, $text);
+            self::assertStringNotContainsString('before delegating', $text);
+            $epicWarning = $kind === 'epic' ? 'no epic Design recorded; assess whether a scope map is useful or required by applicable instructions.' : null;
+            self::assertSame($epicWarning, $packet['epic_design_advisory']);
+            if ($epicWarning !== null) {
+                self::assertStringContainsString($epicWarning, $text);
+            }
+        }
+        $statusText = $this->runCli(['command' => 'status', '--all' => true]);
+        self::assertStringNotContainsString('(awaiting scope + approval)', $statusText);
+        if ($kind !== 'epic' && in_array($status, ['todo', 'in-progress'], true)) {
+            $validation = $this->runCli(['command' => 'validate']);
+            self::assertStringContainsString($id.': design without a plan; no Plan recorded; assess applicable requirements.', $validation);
+            self::assertStringNotContainsString('workflow plan '.$id, $validation);
+            $validationJson = json_decode($this->runCli(['command' => 'validate', '--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+            self::assertStringContainsString($id.': design without a plan; no Plan recorded; assess applicable requirements.', implode("\n", $validationJson['warnings']));
         }
         self::assertSame($before, $this->tree());
     }

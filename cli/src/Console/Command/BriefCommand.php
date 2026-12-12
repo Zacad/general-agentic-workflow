@@ -9,6 +9,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Workflow\Domain\Item;
+use Workflow\Read\ProjectView;
 use Workflow\Support\Text;
 use Workflow\Support\ScopeOutput;
 
@@ -41,12 +42,17 @@ final class BriefCommand extends BaseCommand
             return self::INVALID;
         }
 
-        // The design gate refuses the worker packet itself; every other role
-        // keeps its packet with the label only.
+        // Packet access does not confer permission or resolve ownership.
         if ($role === 'worker') {
-            $reason = $view->designGateReason($item);
+            $reason = $view->workerBlockReason($item, $items);
             if ($reason !== null) {
-                $hint = 'workflow design '.$item->id.' --approve';
+                $hint = match (true) {
+                    str_starts_with($reason, 'stale routine assessment') => 'Check the request, effects and gates; if still routine, run "workflow set '.$item->id.' --reassess".',
+                    str_starts_with($reason, 'malformed routine assessment') => 'Inspect and resolve the malformed routine metadata.',
+                    str_starts_with($reason, 'waits on ') => 'Resolve the listed dependencies before dispatch.',
+                    str_contains($reason, 'design approval'), $reason === 'design not approved' => 'workflow design '.$item->id.' --approve',
+                    default => 'Follow the applicable scope approval process.',
+                };
                 if ($input->getOption('json')) {
                     $this->writeJson($output, [
                         'is_refusal' => true,
@@ -56,7 +62,7 @@ final class BriefCommand extends BaseCommand
                     ]);
                 } else {
                     $output->writeln(sprintf(
-                        '<error>%s is blocked for a worker: %s. Run "%s" before dispatching.</error>',
+                        '<error>%s is blocked for a worker: %s. %s</error>',
                         $item->id,
                         $reason,
                         $hint,
@@ -67,7 +73,19 @@ final class BriefCommand extends BaseCommand
             }
         }
 
-        $packet = $this->packet($item, $items, $role);
+        $packet = $this->packet($item, $items, $role, $view);
+        $packet['routine_assessment'] = $view->routineLabel($item);
+        $packet['plan_advisory'] = $packet['plan'] === '' && $item->status->isOpen()
+            ? 'no Plan recorded; this is advisory, not a CLI prerequisite for delegation; applicable requirements may still apply.' : null;
+        $packet['epic_design_advisory'] = $item->kind->value === 'epic' && $item->status->isOpen()
+            && in_array($item->phase->value, ['implement', 'verify'], true) && $packet['design'] === ''
+            ? 'no epic Design recorded; assess whether a scope map is useful or required by applicable instructions.' : null;
+        if ($role === 'worker') {
+            $packet['coordination_notice'] = 'Packet access is not permission; honor applicable user, host, external and run restrictions.';
+            $packet['active_overlaps'] = $view->overlapsWithActive($item, $items);
+            $packet['ownership_notice'] = 'Check actual writers, including dependency-ordered work; overlap warnings are not locks.';
+            $packet['history_warnings'] = $view->historyWarnings($item);
+        }
         if ($input->getOption('json')) {
             $this->writeJson($output, $packet);
         } else {
@@ -82,7 +100,7 @@ final class BriefCommand extends BaseCommand
      *
      * @return array<string, mixed>
      */
-    private function packet(Item $item, array $items, string $role): array
+    private function packet(Item $item, array $items, string $role, ProjectView $view): array
     {
         $parent = $item->parent !== null ? ($items[$item->parent] ?? null) : null;
         $parentDesign = $parent?->section('Design') ?? '';
@@ -105,18 +123,19 @@ final class BriefCommand extends BaseCommand
                 'acceptance' => $item->acceptance,
             ],
             'role' => $role,
-            'approval' => $this->approvalLabel($item),
-            'design_approval' => $this->designApprovalLabel($item),
+            'approval' => $view->malformedApproval($item, 'approval') ? 'MALFORMED (inspect recorded approval)' : $this->approvalLabel($item),
+            'design_approval' => $view->malformedApproval($item, 'design_approval') ? 'MALFORMED (inspect recorded approval)' : $this->designApprovalLabel($item),
             'approval_provenance' => $item->approval?->provenance,
             'design_approval_provenance' => $item->designApproval?->provenance,
             'dependencies' => $this->dependencyLines($item, $items),
             'upstream_artifacts' => $this->upstreamArtifacts($item, $items),
             'plan' => $item->section('Plan'),
-            'design' => $item->section('Design'),
+            'design' => $item->designSections()[0] ?? '',
+            'design_sections' => $item->designSections(),
             'parent_design' => $parentDesign,
             'decisions' => $item->section('Decisions'),
             'deliverable_paths' => $item->owns,
-        ];
+        ] + ProjectView::designAdvisory($item);
 
         if ($item->parent !== null) {
             $packet['parent_design_present'] = trim($parentDesign) !== '';
@@ -172,6 +191,19 @@ final class BriefCommand extends BaseCommand
             $item['priority'],
             $role,
         ), OutputInterface::OUTPUT_RAW);
+        $output->writeln('routine_assessment: '.$packet['routine_assessment'], OutputInterface::OUTPUT_RAW);
+        if (isset($packet['coordination_notice'])) {
+            $output->writeln('notice: '.$packet['coordination_notice'], OutputInterface::OUTPUT_RAW);
+            $output->writeln('active overlaps: '.Text::inlineList($packet['active_overlaps']), OutputInterface::OUTPUT_RAW);
+            $output->writeln('notice: '.$packet['ownership_notice'], OutputInterface::OUTPUT_RAW);
+            foreach ($packet['history_warnings'] as $warning) {
+                $output->writeln('warning: '.$warning, OutputInterface::OUTPUT_RAW);
+            }
+        }
+        $output->writeln('design_presence: '.$packet['design_presence'], OutputInterface::OUTPUT_RAW);
+        if ($packet['implementation_start_warning'] !== null) {
+            $output->writeln('warning: '.$packet['implementation_start_warning'], OutputInterface::OUTPUT_RAW);
+        }
         $output->writeln(sprintf(
             'parent: %s · approval: %s · design_approval: %s',
             $item['parent'] ?? 'none',
@@ -211,10 +243,8 @@ final class BriefCommand extends BaseCommand
             }
         }
 
-        if ($plan === '' && in_array($item['status'], ['todo', 'in-progress'], true)
-            && ($role === 'explorer' || $item['phase'] !== 'plan')
-        ) {
-            $output->writeln('<comment>warning: no plan recorded; run "workflow plan '.$item['id'].'" before delegating.</comment>');
+        if ($packet['plan_advisory'] !== null) {
+            $output->writeln('warning: '.$packet['plan_advisory'], OutputInterface::OUTPUT_RAW);
         }
 
         if ($packet['parent_design'] !== '') {
@@ -235,10 +265,13 @@ final class BriefCommand extends BaseCommand
             }
         }
 
-        if ($design === '' && in_array($item['status'], ['todo', 'in-progress'], true)
-            && in_array($item['phase'], ['implement', 'verify'], true)
-        ) {
-            $output->writeln('<comment>warning: no design recorded; run "workflow design '.$item['id'].'" before delegating.</comment>');
+        foreach (array_slice($packet['design_sections'], 1) as $index => $section) {
+            $output->writeln('additional design section '.($index + 2).':', OutputInterface::OUTPUT_RAW);
+            $output->writeln($section === '' ? '  (empty)' : '  '.str_replace("\n", "\n  ", $section), OutputInterface::OUTPUT_RAW);
+        }
+
+        if ($packet['epic_design_advisory'] !== null) {
+            $output->writeln('warning: '.$packet['epic_design_advisory'], OutputInterface::OUTPUT_RAW);
         }
 
         if (isset($packet['output_target'])) {
@@ -297,7 +330,7 @@ final class BriefCommand extends BaseCommand
         }
 
         if ($item->hasStaleApproval()) {
-            return 'STALE — re-approve before work';
+            return 'STALE (recorded approval does not cover current scope)';
         }
 
         return sprintf('current (%s, %s)', $item->approval->by, $item->approval->at);
@@ -310,7 +343,7 @@ final class BriefCommand extends BaseCommand
         }
 
         if ($item->hasStaleDesignApproval()) {
-            return 'STALE — re-approve design before work';
+            return 'STALE (recorded approval does not cover current Design)';
         }
 
         return sprintf('current (%s, %s)', $item->designApproval->by, $item->designApproval->at);

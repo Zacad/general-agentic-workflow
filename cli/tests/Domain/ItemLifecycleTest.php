@@ -6,7 +6,9 @@ namespace Workflow\Tests\Domain;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Yaml\Yaml;
 use Workflow\Domain\Approval;
+use Workflow\Domain\FrontMatter;
 use Workflow\Domain\Item;
 use Workflow\Domain\ItemLifecycle;
 use Workflow\Domain\Kind;
@@ -200,6 +202,20 @@ final class ItemLifecycleTest extends TestCase
         self::assertSame(self::AT, $after->verifiedAt);
     }
 
+    public function testExplicitReceiptNeedsValidNonFutureTimestampToEstablishProof(): void
+    {
+        $now = new \DateTimeImmutable('2026-12-11T12:00:00.123456Z');
+        foreach (['20261211', '2026-02-29T00:00:00Z', '2026-12-11T12:00:00.1234561Z'] as $timestamp) {
+            $before = $this->make(false);
+            $after = clone $before;
+            $receipt = ['role' => 'verifier', 'status' => 'done', 'at' => $timestamp];
+            $after->lastResult = $receipt;
+            ItemLifecycle::apply($before, $after, $receipt, proofClock: $now);
+            self::assertNull($after->verifiedAt);
+            self::assertSame($receipt, $after->lastResult);
+        }
+    }
+
     public function testForceIsAnUnverifiedExceptionNotVerification(): void
     {
         $before = $this->make(false);
@@ -221,6 +237,27 @@ final class ItemLifecycleTest extends TestCase
         ItemLifecycle::apply($before, $after);
     }
 
+    public function testExplicitOrdinaryCloseUsesRawProofAndCannotChangeTarget(): void
+    {
+        $before = $this->make();
+        $after = clone $before;
+        $after->status = Status::Done;
+        self::assertFalse(ItemLifecycle::apply($before, $after, ordinaryClose: true, beforeProof: false));
+        self::assertNull($after->verifiedAt);
+
+        $after = clone $before;
+        $after->status = Status::Done;
+        self::assertTrue(ItemLifecycle::apply($before, $after, forceClose: true, ordinaryClose: true, beforeProof: false));
+        self::assertNull($after->verifiedAt);
+
+        $after = clone $before;
+        $after->status = Status::Done;
+        $after->title = 'changed';
+        $this->expectException(WorkflowException::class);
+        $this->expectExceptionMessage('Close cannot change the tracked target');
+        ItemLifecycle::apply($before, $after, ordinaryClose: true, beforeProof: true);
+    }
+
     public function testTimestampWithoutMatchingSuccessIsNotCurrentProof(): void
     {
         $item = $this->make();
@@ -228,6 +265,66 @@ final class ItemLifecycleTest extends TestCase
             ['at' => 'different', 'role' => 'verifier', 'status' => 'done']] as $receipt) {
             $item->lastResult = $receipt;
             self::assertFalse(ItemLifecycle::hasCurrentVerification($item));
+        }
+    }
+
+    public function testRawVerificationClassificationDoesNotCoerceEvidenceOrClock(): void
+    {
+        $now = new \DateTimeImmutable('2026-12-11T12:00:00.123456+00:00');
+        $receipt = static fn (mixed $at, mixed $role = 'verifier', mixed $status = 'done'): object =>
+            (object) ['at' => $at, 'role' => $role, 'status' => $status];
+        $cases = [
+            ['absent', (object) []],
+            ['absent', (object) ['verified_at' => null]],
+            ['malformed', (object) ['verified_at' => 20261211, 'last_result' => $receipt('20261211')]],
+            ['malformed', (object) ['verified_at' => true, 'last_result' => $receipt('1')]],
+            ['malformed', (object) ['verified_at' => false, 'last_result' => $receipt('')]],
+            ['malformed', (object) ['verified_at' => 1.5, 'last_result' => $receipt('1.5')]],
+            ['malformed', (object) ['verified_at' => [], 'last_result' => $receipt('1')]],
+            ['malformed', (object) ['verified_at' => (object) [], 'last_result' => $receipt('1')]],
+            ['malformed', (object) ['verified_at' => '20261211', 'last_result' => $receipt('20261211')]],
+            ['malformed', (object) ['verified_at' => '', 'last_result' => $receipt('')]],
+            ['malformed', (object) ['verified_at' => ' 2026-01-01T00:00:00Z ', 'last_result' => $receipt(' 2026-01-01T00:00:00Z ')]],
+            ['malformed', (object) ['verified_at' => '2026-01-01T00:00:00', 'last_result' => $receipt('2026-01-01T00:00:00')]],
+            ['malformed', (object) ['verified_at' => '2026-01-01T00:00:00+24:00', 'last_result' => $receipt('2026-01-01T00:00:00+24:00')]],
+            ['malformed', (object) ['verified_at' => '2026-02-29T00:00:00Z', 'last_result' => $receipt('2026-02-29T00:00:00Z')]],
+            ['malformed', (object) ['verified_at' => '2026-12-11T12:00:00Z', 'last_result' => []]],
+            ['malformed', (object) ['verified_at' => '2026-12-11T12:00:00Z', 'last_result' => (object) []]],
+            ['malformed', (object) ['verified_at' => '2026-12-11T12:00:00Z', 'last_result' => $receipt(null)]],
+            ['malformed', (object) ['verified_at' => '2026-12-11T12:00:00Z', 'last_result' => $receipt('2026-12-11T12:00:00Z', null)]],
+            ['malformed', (object) ['verified_at' => '2026-12-11T12:00:00Z', 'last_result' => $receipt('2026-12-11T12:00:00Z', 'invalid')]],
+            ['current', (object) ['verified_at' => '2026-12-11T12:00:00.123456Z', 'last_result' => $receipt('2026-12-11T12:00:00.123456Z')]],
+            ['current', (object) ['verified_at' => '2026-12-11T12:00:00+00:00', 'last_result' => $receipt('2026-12-11T12:00:00+00:00')]],
+            ['current', (object) ['verified_at' => '2026-12-11T13:00:00+01:00', 'last_result' => $receipt('2026-12-11T13:00:00+01:00')]],
+            ['future', (object) ['verified_at' => '2026-12-11T12:00:00.1234561Z', 'last_result' => $receipt('2026-12-11T12:00:00.1234561Z')]],
+            ['stale', (object) ['verified_at' => '2026-12-11T12:00:00Z', 'last_result' => $receipt('2026-12-11T13:00:00+01:00')]],
+            ['stale', (object) ['verified_at' => '2026-12-11T12:00:00Z', 'last_result' => $receipt('2026-12-11T12:00:00Z', 'worker')]],
+            ['stale', (object) ['verified_at' => '2026-12-11T12:00:00Z', 'last_result' => $receipt('2026-12-11T12:00:00Z', 'verifier', 'failed')]],
+        ];
+        foreach ($cases as [$expected, $raw]) {
+            self::assertSame($expected, ItemLifecycle::classifyRawVerification($raw, $now));
+        }
+        self::assertTrue(ItemLifecycle::malformedRawReceipt((object) ['last_result' => []]));
+        self::assertFalse(ItemLifecycle::malformedRawReceipt((object) ['last_result' => null]));
+    }
+
+    public function testRawProofDiffersFromCoercingModelForLegacyValues(): void
+    {
+        $now = new \DateTimeImmutable('2026-12-11T12:00:00Z');
+        foreach ([
+            ['20261211', '20261211', 'malformed', true],
+            ['true', '1', 'malformed', true],
+            ['"20261211"', '20261211', 'malformed', true],
+            ['"2026-12-11T11:00:00Z"', '2026-12-11T11:00:00Z', 'current', true],
+            ['"2026-12-11T10:00:00Z"', '2026-12-11T11:00:00Z', 'stale', false],
+        ] as [$value, $at, $expected, $model]) {
+            $yaml = "id: T-001\nkind: task\nstatus: todo\nverified_at: $value\n"
+                ."last_result:\n  role: verifier\n  status: done\n  at: \"$at\"\n";
+            $typed = Yaml::parse($yaml, Yaml::PARSE_OBJECT_FOR_MAP);
+            $parsed = FrontMatter::parse("---\n".$yaml."---\n");
+            $item = Item::fromArray($parsed['data'], $parsed['body']);
+            self::assertSame($model, ItemLifecycle::hasCurrentVerification($item));
+            self::assertSame($expected, ItemLifecycle::classifyRawVerification($typed, $now));
         }
     }
 

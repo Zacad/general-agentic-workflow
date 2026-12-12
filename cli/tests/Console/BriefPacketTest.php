@@ -136,16 +136,19 @@ final class BriefPacketTest extends WorkflowTestCase
                     'acceptance' => ['First criterion.', 'Second criterion.'],
                 ],
                 'role' => $role,
-                'approval' => 'current (reviewer, 2026-10-21T00:00:00+00:00)',
+                'approval' => 'MALFORMED (inspect recorded approval)',
                 'design_approval' => 'none',
                 'approval_provenance' => null,
                 'design_approval_provenance' => null,
                 'dependencies' => ['T-001 (done)'],
                 'upstream_artifacts' => ['T-001' => ['evidence/upstream.md']],
                 'plan' => 'Bounded approach.', 'design' => 'Required design.',
+                'design_sections' => ['Required design.'],
                 'parent_design' => 'Parent architecture.',
                 'decisions' => 'Recorded decision.',
                 'deliverable_paths' => ['src/deliverable.php'],
+                'design_presence' => 'present',
+                'implementation_start_warning' => null,
                 'parent_design_present' => true,
             ];
             if ($role === 'explorer') {
@@ -157,12 +160,24 @@ final class BriefPacketTest extends WorkflowTestCase
                     'decision' => self::DECISION,
                 ];
             }
+            $expected['routine_assessment'] = 'absent; malformed approval metadata; inspect the record and applicable restrictions.';
+            $expected['plan_advisory'] = null;
+            $expected['epic_design_advisory'] = null;
+            if ($role === 'worker') {
+                $expected['coordination_notice'] = 'Packet access is not permission; honor applicable user, host, external and run restrictions.';
+                $expected['active_overlaps'] = [];
+                $expected['ownership_notice'] = 'Check actual writers, including dependency-ordered work; overlap warnings are not locks.';
+                $expected['history_warnings'] = [
+                    'malformed scope approval metadata; inspect the record and applicable restrictions.',
+                    'no Design approval recorded; check applicable authority and gates.',
+                ];
+            }
             self::assertSame($expected, $packet);
         } else {
             foreach ([
                 'T-002 · Independent deliverable', 'kind: task', 'status: in-progress',
                 'phase: implement', 'priority: 3', 'role: '.$role, 'parent: E-001',
-                'approval: current (reviewer, 2026-10-21T00:00:00+00:00)',
+                'approval: MALFORMED (inspect recorded approval)',
                 'depends: T-001 (done)', 'owns: src/deliverable.php',
                 'outcome: Observable outcome.', 'scope in: Included work.',
                 'scope out: Excluded work.', '1. First criterion.', '2. Second criterion.',
@@ -282,28 +297,87 @@ final class BriefPacketTest extends WorkflowTestCase
         // reporting the independent scope approval.
         $this->put($this->data, str_replace('Required design.', 'Changed design.', $this->body));
         $packet = json_decode($this->brief('orchestrator', true), true, flags: JSON_THROW_ON_ERROR);
-        self::assertSame('STALE — re-approve design before work', $packet['design_approval']);
-        self::assertSame('current (reviewer, 2026-10-21T00:00:00+00:00)', $packet['approval']);
+        self::assertSame('STALE (recorded approval does not cover current Design)', $packet['design_approval']);
+        self::assertStringContainsString('STALE (recorded approval does not cover current Design)', $this->brief('orchestrator', false));
+        self::assertSame('MALFORMED (inspect recorded approval)', $packet['approval']);
     }
 
-    public function testWorkerBriefIsRefusedOnABlockedDesignGateInBothFormats(): void
+    public function testCurrentRoutineWorkerPlanWarningIsAdvisory(): void
+    {
+        $application = new Application();
+        $application->setAutoExit(false);
+        $run = function (array $input) use ($application): string {
+            $output = new BufferedOutput();
+            $exit = $application->run(new ArrayInput(['--project' => $this->root] + $input), $output);
+            $text = $output->fetch();
+            self::assertSame(0, $exit, $text);
+
+            return $text;
+        };
+        $run(['command' => 'new', 'title' => 'Routine result', '--routine' => true,
+            '--standalone-reason' => 'Fixture', '--owns' => ['routine.txt']]);
+        $run(['command' => 'set', 'id' => 'T-003', 'assignments' => ['phase=design']]);
+
+        foreach (['todo', 'in-progress'] as $status) {
+            if ($status === 'in-progress') {
+                $run(['command' => 'set', 'id' => 'T-003', 'assignments' => ['status=in-progress']]);
+            }
+            $input = ['command' => 'brief', 'id' => 'T-003', '--for' => 'worker'];
+            $text = $run($input);
+            self::assertStringContainsString("plan:\n  (not written yet)", $text);
+            self::assertStringContainsString('warning: no Plan recorded; this is advisory, not a CLI prerequisite for delegation; applicable requirements may still apply.', $text);
+            self::assertStringNotContainsString('workflow plan T-003" before delegating', $text);
+            $packet = json_decode($run($input + ['--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame($status, $packet['item']['status']);
+            self::assertSame('', $packet['plan']);
+            self::assertSame('no Plan recorded; this is advisory, not a CLI prerequisite for delegation; applicable requirements may still apply.', $packet['plan_advisory']);
+            self::assertSame('current; not approval or permission', $packet['routine_assessment']);
+            self::assertArrayNotHasKey('warning', $packet);
+            self::assertStringContainsString('warning: no Plan recorded; this is advisory, not a CLI prerequisite for delegation; applicable requirements may still apply.',
+                $run(['command' => 'brief', 'id' => 'T-003', '--for' => 'explorer']));
+        }
+    }
+
+    public function testAllRolesExposePrimaryAndOrderedDuplicateDesigns(): void
+    {
+        $this->put($this->data, "## Plan\n\nP\n\n## Design\n\n## Progress\n\nHistory\n\n## Design\n\nLater <info>literal</info>\n");
+        foreach (['orchestrator', 'explorer', 'worker', 'verifier'] as $role) {
+            $packet = json_decode($this->brief($role, true), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame('', $packet['design']);
+            self::assertSame(['', 'Later <info>literal</info>'], $packet['design_sections']);
+            self::assertSame('missing', $packet['design_presence']);
+            self::assertSame('no syntactically present Design; participating implementation starts require one; design work remains possible.', $packet['implementation_start_warning']);
+            $text = $this->brief($role, false);
+            self::assertStringContainsString('design_presence: missing', $text);
+            self::assertStringContainsString('additional design section 2:', $text);
+            self::assertStringContainsString('Later <info>literal</info>', $text);
+        }
+    }
+
+    public function testNonRoutineWorkerHasFactualPlanAdvisory(): void
+    {
+        $this->put($this->data, "## Design\n\nRequired design.");
+        self::assertStringContainsString('warning: no Plan recorded; this is advisory, not a CLI prerequisite for delegation; applicable requirements may still apply.',
+            $this->brief('worker', false));
+    }
+
+    public function testWorkerBriefReportsMissingDesignApprovalInBothFormats(): void
     {
         $this->data['status'] = 'todo';
         $this->put($this->data, $this->body);
 
         [$exit, $text] = $this->refused('worker', false);
-        self::assertSame(2, $exit, $text);
-        self::assertStringContainsString('design not approved', $text);
-        self::assertStringContainsString('workflow design T-002 --approve', $text);
+        self::assertSame(0, $exit, $text);
+        self::assertStringContainsString('design_approval: none', $text);
+        self::assertStringContainsString('Packet access is not permission', $text);
 
         [$exit, $json] = $this->refused('worker', true);
-        self::assertSame(2, $exit, $json);
-        self::assertSame([
-            'is_refusal' => true,
-            'item' => 'T-002',
-            'reason' => 'design not approved',
-            'hint' => 'workflow design T-002 --approve',
-        ], json_decode($json, true, flags: JSON_THROW_ON_ERROR));
+        self::assertSame(0, $exit, $json);
+        $packet = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('none', $packet['design_approval']);
+        self::assertSame('Required design.', $packet['design']);
+        self::assertSame(['Required design.'], $packet['design_sections']);
+        self::assertStringContainsString('Packet access is not permission', $packet['coordination_notice']);
 
         foreach (['orchestrator', 'explorer', 'verifier'] as $role) {
             // Other roles keep their packet; brief() asserts the zero exit.

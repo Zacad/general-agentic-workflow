@@ -24,7 +24,6 @@ final class InstallCommand extends BaseCommand
     ];
 
     /** Delimiters of the kit-managed block inside root AGENTS.md. */
-    private const KIT_BEGIN = '<!-- BEGIN KIT WORKFLOW RULES';
     private const KIT_END = '<!-- END KIT WORKFLOW RULES -->';
 
     public function __construct()
@@ -90,27 +89,41 @@ final class InstallCommand extends BaseCommand
         $copied = [];
         $skipped = [];
 
-        // The kit-managed AGENTS.md section is refreshed in place under
-        // --force; a marker-free host file is preserved for manual merge.
-        $agents = $this->refreshAgentsContract($kitRoot, $targetPath, $force, $copied, $skipped);
-
-        foreach (['README.md', 'LICENSE'] as $file) {
-            $source = $kitRoot.'/'.$file;
-            $this->copyFile($source, $targetPath.'/'.$file, false, $copied, $skipped);
+        if ($force) {
+            $output->writeln('  --force refreshes ordinary files and may replace customizations; target-only files may be stale. Review host customizations and the AGENTS.md replacement region before force; marker checks can miss malformed markers.');
         }
+        try {
+            // Only a validated managed block can be refreshed.
+            $agents = $this->refreshAgentsContract($kitRoot, $targetPath, $force, $copied, $skipped);
 
-        foreach (['.agents', 'docs', 'cli'] as $directory) {
-            $source = $kitRoot.'/'.$directory;
-            if (is_link($source) || is_dir($source)) {
-                $this->copyTree($source, $targetPath.'/'.$directory, $force, $copied, $skipped);
+            foreach (['README.md', 'LICENSE'] as $file) {
+                $source = $kitRoot.'/'.$file;
+                $this->copyFile($source, $targetPath.'/'.$file, false, $copied, $skipped);
             }
-        }
 
-        $initializer = new ProjectInitializer($kitRoot.'/cli/templates');
-        $created = $initializer->initialize($targetPath, $input->getOption('name'));
+            foreach (['.agents', 'docs', 'cli'] as $directory) {
+                $source = $kitRoot.'/'.$directory;
+                if (is_link($source) || is_dir($source)) {
+                    $this->copyTree($source, $targetPath.'/'.$directory, $force, $copied, $skipped);
+                } else {
+                    $skipped[] = $targetPath.'/'.$directory;
+                }
+            }
+
+            $initializer = new ProjectInitializer($kitRoot.'/cli/templates');
+            $created = $initializer->initialize($targetPath, $input->getOption('name'));
+        } catch (\Throwable $exception) {
+            $output->writeln('<error>Installation failed: '.$exception->getMessage().'</error>');
+            $output->writeln('Earlier writes may remain; inspect and reconcile the target before retrying. No rollback was performed.');
+
+            return self::FAILURE;
+        }
 
         $output->writeln(sprintf('Scaffold copied into %s', $targetPath));
         $output->writeln(sprintf('  copied %d files, skipped %d existing files or unsafe paths', count($copied), count($skipped)));
+        foreach ($skipped as $path) {
+            $output->writeln('  held or preserved '.$path);
+        }
         foreach ($created as $path) {
             $output->writeln('  created '.$path);
         }
@@ -130,29 +143,34 @@ final class InstallCommand extends BaseCommand
         $this->registerOpenCodeAgents($kitRoot, $targetPath, $output);
 
         $output->writeln('');
-        $output->writeln('Next steps (manual):');
-        if ($agents === 'merged') {
-            $output->writeln('  Refreshed the marker-delimited AGENTS.md section only; nothing outside it changed, and there are no other automatic merges or deletions.');
-        } else {
-            $output->writeln('  This is a scaffold copy only; no automatic merges or deletions.');
+        $output->writeln('Next steps:');
+        match ($agents) {
+            'created' => $output->writeln('  AGENTS.md installed as copied; no manual merge is needed for this contract.'),
+            'refreshed' => $output->writeln('  Refreshed the marker-delimited AGENTS.md section; host text outside it was preserved.'),
+            'already-current' => $output->writeln('  AGENTS.md managed section is already current; no manual merge is needed for that section.'),
+            'different' => $output->writeln('  AGENTS.md managed section differs and was preserved; review a refresh or manual merge. Mixed versions may remain.'),
+            'manual' => $output->writeln('  AGENTS.md markers are missing or ambiguous; the contract is incomplete. Preserve the file and obtain a reviewed manual merge before affected dispatch.'),
+            default => $output->writeln('  AGENTS.md is held or its source is invalid; installation is incomplete. Resolve the contract with the responsible authority before affected dispatch.'),
+        };
+        $output->writeln('  Review actual host customizations and semantic conflicts; marker checks do not establish compatibility or permissions.');
+        if ($force) {
+            $output->writeln('  --force may have replaced ordinary customized files; target-only files may be stale. Force is not a general-purpose merge.');
+        } elseif ($skipped !== []) {
+            $output->writeln('  Add-only installation preserves existing files; mixed versions may remain. Review a refresh where needed.');
         }
-        $output->writeln('  OpenCode registration is automated for clean projects; existing configs are never overwritten.');
+        $output->writeln('  Existing OpenCode configs are never overwritten.');
         $output->writeln(sprintf('  Review %s/docs/install.md first.', $targetPath));
-        $output->writeln('  Existing config: manually merge only the missing agents, default and model entries; never overwrite host settings.');
         $output->writeln('  Skills under .agents/skills/ are auto-discovered; no skills entry is needed.');
         $output->writeln('  Expected: workflow-orchestrator primary/default; workflow-explorer, workflow-worker and workflow-verifier subagents.');
-        $output->writeln('  Reload OpenCode in the target, then the catalog check above turns green (catalog proof only, not a paid LLM proof).');
-        if ($agents === 'merged') {
-            $output->writeln('  AGENTS.md host rules live below the END KIT WORKFLOW RULES marker; keep project additions there, the block above is kit-managed.');
-        } else {
-            $output->writeln('  Manually merge the kit AGENTS.md rules into preserved host instructions.');
-        }
-        $output->writeln(sprintf('  cd %s/cli && composer install --no-dev', $targetPath));
-        $output->writeln(sprintf('  Use ./cli/bin/workflow from the target or %s/cli/bin/workflow (optionally add %s/cli/bin to PATH):', $targetPath, $targetPath));
-        $output->writeln(sprintf('    %s/cli/bin/workflow --project %s validate', $targetPath, $targetPath));
-        $output->writeln(sprintf('  Refresh the derived board after manual edits: %s/cli/bin/workflow --project %s board', $targetPath, $targetPath));
+        $output->writeln('  Reload OpenCode and check the catalog if available; catalog results are advisory, not a paid LLM proof or permission.');
+        $bin = escapeshellarg($targetPath.'/cli/bin/workflow');
+        $project = escapeshellarg($targetPath);
+        $output->writeln(sprintf('  cd %s && composer install --no-dev', escapeshellarg($targetPath.'/cli')), OutputInterface::OUTPUT_RAW);
+        $output->writeln(sprintf('  Use ./cli/bin/workflow from the target or %s (optionally add %s to PATH):', $bin, escapeshellarg($targetPath.'/cli/bin')), OutputInterface::OUTPUT_RAW);
+        $output->writeln(sprintf('    %s --project %s validate', $bin, $project), OutputInterface::OUTPUT_RAW);
+        $output->writeln(sprintf('  Refresh the derived board after manual edits: %s --project %s board', $bin, $project), OutputInterface::OUTPUT_RAW);
 
-        return self::SUCCESS;
+        return $agents === 'held' ? self::FAILURE : self::SUCCESS;
     }
 
     /**
@@ -165,7 +183,7 @@ final class InstallCommand extends BaseCommand
      * never rewritten — it needs a reviewed manual merge. Links and type
      * collisions are held, matching the ordinary copy guards.
      *
-     * @return 'created'|'merged'|'preserved'|'unmarked'|'held'
+     * @return 'created'|'refreshed'|'already-current'|'different'|'manual'|'held'
      */
     private function refreshAgentsContract(string $kitRoot, string $targetPath, bool $force, array &$copied, array &$skipped): string
     {
@@ -185,7 +203,14 @@ final class InstallCommand extends BaseCommand
             return 'held';
         }
 
-        // Fresh install: copy the kit file verbatim, managed markers included.
+        $kitContents = @file_get_contents($source);
+        if ($kitContents === false || ($kitRegion = $this->managedRegion($kitContents)) === null) {
+            $skipped[] = $destination;
+
+            return 'held';
+        }
+
+        // Fresh install: copy the validated kit file verbatim.
         if (!file_exists($destination)) {
             if (!@copy($source, $destination)) {
                 throw new \RuntimeException(sprintf('Cannot copy AGENTS.md to %s', $destination));
@@ -195,78 +220,119 @@ final class InstallCommand extends BaseCommand
             return 'created';
         }
 
+        $targetContents = @file_get_contents($destination);
+        if ($targetContents === false) {
+            $skipped[] = $destination;
+            return 'held';
+        }
+        $targetRegion = $this->managedRegion($targetContents);
+        if ($targetRegion === null) {
+            $skipped[] = $destination;
+            return 'manual';
+        }
+        if ($kitRegion[2] === $targetRegion[2]) {
+            return 'already-current';
+        }
         if (!$force) {
             $skipped[] = $destination;
-
-            return 'preserved';
+            return 'different';
         }
-
-        $kitContents = (string) file_get_contents($source);
-        $targetContents = (string) file_get_contents($destination);
-        $merged = $this->mergeManagedSection($kitContents, $targetContents);
-        if ($merged === null) {
-            // Unmarked host file: never rewrite it.
-            $skipped[] = $destination;
-
-            return 'unmarked';
-        }
-        if ($merged === $targetContents) {
-            return 'preserved';
-        }
+        $merged = substr($targetContents, 0, $targetRegion[0]).$kitRegion[2].substr($targetContents, $targetRegion[1]);
         if (@file_put_contents($destination, $merged) === false) {
             throw new \RuntimeException(sprintf('Cannot write AGENTS.md at %s', $destination));
         }
         $copied[] = $destination;
 
-        return 'merged';
+        return 'refreshed';
     }
 
-    /**
-     * Replace the target's marker-delimited block with the kit's, keeping all
-     * surrounding host text. Returns null when either file lacks a well-formed
-     * BEGIN/END pair, so the caller preserves the file for manual merge.
-     */
-    private function mergeManagedSection(string $kit, string $target): ?string
+    /** @return array{int, int, string}|null Byte offsets and complete block. */
+    private function managedRegion(string $contents): ?array
     {
-        $region = $this->managedRegion($kit);
-        if ($region === null) {
+        // Inspect every comment opening independently, even on the same line.
+        // Only a single exact BEGIN followed by a single exact END is safe.
+        // The bounded marker guard cannot identify every malformed comment.
+        // Unrelated comments (for example BEGIN KITTEN) remain refreshable.
+        preg_match_all('/(?=<!-{0,2})/', $contents, $openings, PREG_OFFSET_CAPTURE);
+        $state = 'before';
+        $start = null;
+        $end = null;
+        foreach ($openings[0] as [, $offset]) {
+            $line = substr($contents, $offset, strcspn($contents, "\r\n", $offset));
+            preg_match('/^<!-*[ \t]*(BEGIN|BEGI|BEG|BE|B|END|EN|E)(?:[ \t]+|(?=KIT))(.*)$/i', $line, $candidate);
+            $payload = explode('-->', $candidate[2] ?? substr($line, 2), 2)[0];
+            $compact = preg_replace('/[^A-Z0-9]/', '', strtoupper($payload));
+            $canonical = 'KITWORKFLOWRULES';
+            $boundedCandidate = false;
+            if (preg_match('/^<!-*[ \t]*([A-Za-z0-9]{1,6})[ \t]+(.*)$/D', $line, $parts)) {
+                $direction = strtoupper($parts[1]);
+                $fullPayload = explode('-->', $parts[2], 2)[0];
+                $normalizedPayload = preg_replace('/[^A-Z0-9]/', '', strtoupper($fullPayload));
+                $boundedCandidate = (levenshtein($direction, 'BEGIN') <= 1 || levenshtein($direction, 'END') <= 1)
+                    && str_starts_with($normalizedPayload, 'KITWORKFLOW');
+            }
+            // Detect near-complete marker text even when the direction is
+            // malformed or missing. Bound the scan and edit distance; a
+            // marker-like comment is held, not treated as an exact delimiter.
+            $nearMarker = false;
+            $markerLength = strlen($canonical);
+            $compactLength = strlen($compact);
+            for ($position = 0; $position <= min(16, $compactLength - ($markerLength - 2)); ++$position) {
+                for ($length = $markerLength - 2; $length <= min($compactLength - $position, $markerLength + 2); ++$length) {
+                    if (levenshtein(substr($compact, $position, $length), $canonical) <= 2) {
+                        $nearMarker = true;
+                        break 2;
+                    }
+                }
+            }
+            if ($compact === '' || !(str_starts_with($canonical, $compact)
+                || str_starts_with($compact, 'KITWORK')
+                || str_starts_with($compact, 'KITRULE')
+                || $boundedCandidate
+                || $nearMarker)) {
+                continue;
+            }
+
+            if ($state === 'before'
+                && preg_match('/^<!-- BEGIN KIT WORKFLOW RULES(?: \((?:(?!-->|<!--).)*\))? -->[ \t]*$/D', $line, $match)) {
+                $state = 'inside';
+                $start = $offset;
+                continue;
+            }
+            if ($state === 'inside' && preg_match('/^'.preg_quote(self::KIT_END, '/').'[ \t]*$/D', $line)) {
+                $state = 'after';
+                $end = $offset + strlen(self::KIT_END);
+                continue;
+            }
+
             return null;
         }
 
-        $begin = strpos($target, self::KIT_BEGIN);
-        $end = strpos($target, self::KIT_END);
-        if ($begin === false || $end === false || $end < $begin) {
-            return null;
-        }
-
-        return substr($target, 0, $begin).$region.substr($target, $end + strlen(self::KIT_END));
-    }
-
-    /** The full kit block from BEGIN through END, inclusive; null when absent. */
-    private function managedRegion(string $kit): ?string
-    {
-        $begin = strpos($kit, self::KIT_BEGIN);
-        $end = strpos($kit, self::KIT_END);
-        if ($begin === false || $end === false || $end < $begin) {
-            return null;
-        }
-
-        return substr($kit, $begin, $end + strlen(self::KIT_END) - $begin);
+        return $state === 'after' ? [$start, $end, substr($contents, $start, $end - $start)] : null;
     }
 
     private function registerOpenCodeAgents(string $kitRoot, string $targetPath, OutputInterface $output): void
     {
         $agents = ['workflow-orchestrator', 'workflow-explorer', 'workflow-worker', 'workflow-verifier'];
         $configPath = $targetPath.'/opencode.json';
-        if (!is_file($configPath)) {
+        if (is_link($configPath) || (file_exists($configPath) && !is_file($configPath))) {
+            $output->writeln('<comment>warning: opencode.json is a link or wrong type; held without reading or changing it.</comment>');
+        } elseif (!file_exists($configPath)) {
             $example = $kitRoot.'/docs/opencode.example.json';
-            if (!is_link($configPath) && is_file($example) && @copy($example, $configPath)) {
-                $output->writeln('  created opencode.json (four workflow agents registered for OpenCode)');
+            $exampleContents = !is_link($kitRoot.'/docs') && !is_link($example) && is_file($example)
+                ? @file_get_contents($example) : false;
+            $exampleConfig = $exampleContents === false ? null : json_decode($exampleContents, true);
+            $exampleAgents = is_array($exampleConfig) && is_array($exampleConfig['agents'] ?? null)
+                ? array_keys($exampleConfig['agents']) : [];
+            if ($exampleContents !== false && array_diff($agents, $exampleAgents) === []
+                && @file_put_contents($configPath, $exampleContents) !== false) {
+                $output->writeln('  created opencode.json from the example; no manual merge is needed for this config.');
             } else {
-                $output->writeln('<comment>warning: could not create opencode.json from docs/opencode.example.json; create it manually.</comment>');
+                $output->writeln('<comment>warning: opencode.json not created; the example is unsafe, unreadable, incomplete or could not be written. Review the configuration manually.</comment>');
             }
         } else {
-            $decoded = json_decode((string) file_get_contents($configPath), true);
+            $contents = @file_get_contents($configPath);
+            $decoded = $contents === false ? null : json_decode($contents, true);
             $defined = is_array($decoded) && isset($decoded['agents']) && is_array($decoded['agents'])
                 ? array_keys($decoded['agents'])
                 : [];
@@ -288,7 +354,7 @@ final class InstallCommand extends BaseCommand
         $binary = trim((string) (shell_exec('command -v opencode 2>/dev/null') ?: ''));
         if ($binary === '') {
             $output->writeln('  opencode CLI not found on PATH; verify agent registration after reloading OpenCode:');
-            $output->writeln(sprintf('    opencode api agent.list --param "location[directory]=%s"', $targetPath));
+            $output->writeln(sprintf('    opencode api agent.list --param %s', escapeshellarg('location[directory]='.$targetPath)), OutputInterface::OUTPUT_RAW);
 
             return;
         }
@@ -300,11 +366,13 @@ final class InstallCommand extends BaseCommand
         ));
         $ids = [];
         $decoded = json_decode((string) $raw, true);
-        if (is_array($decoded) && isset($decoded['data']) && is_array($decoded['data'])) {
-            foreach ($decoded['data'] as $agent) {
-                if (is_array($agent) && is_string($agent['id'] ?? null)) {
-                    $ids[] = $agent['id'];
-                }
+        if (!is_array($decoded) || !isset($decoded['data']) || !is_array($decoded['data'])) {
+            $output->writeln('<comment>warning: OpenCode catalog query was unavailable or returned invalid data; registration is unverified.</comment>');
+            return;
+        }
+        foreach ($decoded['data'] as $agent) {
+            if (is_array($agent) && is_string($agent['id'] ?? null)) {
+                $ids[] = $agent['id'];
             }
         }
 
@@ -312,7 +380,7 @@ final class InstallCommand extends BaseCommand
         if ($missing === []) {
             $output->writeln('  catalog: all four workflow agents are registered (catalog proof only, not a paid LLM proof).');
         } else {
-            $output->writeln('<comment>warning: catalog reports missing workflow agents: '.implode(', ', $missing).' — reload OpenCode in the target, then re-check: opencode api agent.list --param "location[directory]='.$targetPath.'"</comment>');
+            $output->writeln('warning: catalog reports missing workflow agents: '.implode(', ', $missing).' — reload OpenCode in the target, then re-check: opencode api agent.list --param '.escapeshellarg('location[directory]='.$targetPath), OutputInterface::OUTPUT_RAW);
         }
     }
 

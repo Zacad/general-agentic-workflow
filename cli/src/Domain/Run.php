@@ -15,7 +15,7 @@ final class Run
     public static function fromArray(array $data): self
     {
         self::keys($data, ['version', 'id', 'autonomous', 'goal', 'success_criteria', 'permissions', 'limits', 'status', 'status_reason', 'recovery', 'created_at', 'updated_at']);
-        if ($data['version'] !== 1 || $data['autonomous'] !== true || !is_string($data['id']) || !preg_match('/\AR-[0-9a-f]{32}\z/', $data['id'])) {
+        if (!in_array($data['version'], [1, 2], true) || $data['autonomous'] !== true || !is_string($data['id']) || !preg_match('/\AR-[0-9a-f]{32}\z/', $data['id'])) {
             throw new WorkflowException('Invalid run version, ID or autonomous authorization.');
         }
         self::text($data['goal']);
@@ -38,13 +38,14 @@ final class Run
             }
         }
         $max = $data['limits']['max_roots'];
-        if (!is_int($max) || $max < 1 || $max > 256 || count($data['permissions']['roots']) > $max) {
+        if (!($data['version'] === 2 && $max === null) && (!is_int($max) || $max < 1 || $max > 256 || count($data['permissions']['roots']) > $max)) {
             throw new WorkflowException('Invalid max_roots.');
         }
-        self::timestamp($data['limits']['expires_at']);
+        $expiry = $data['limits']['expires_at'];
+        if ($data['version'] !== 2 || $expiry !== null) self::timestamp($expiry);
         self::timestamp($data['created_at']);
         self::timestamp($data['updated_at']);
-        if ($data['updated_at'] < $data['created_at'] || $data['limits']['expires_at'] <= $data['created_at']) {
+        if ($data['updated_at'] < $data['created_at'] || ($expiry !== null && $expiry <= $data['created_at'])) {
             throw new WorkflowException('Invalid run timestamps.');
         }
         if (!is_string($data['status']) || !in_array($data['status'], self::STATUSES, true)) {
@@ -65,7 +66,8 @@ final class Run
     public function effectiveStatus(\DateTimeImmutable $now): string
     {
         if ($this->data['status'] === 'revoked') return 'revoked';
-        return $now >= new \DateTimeImmutable($this->data['limits']['expires_at']) ? 'expired' : $this->data['status'];
+        $expiry = $this->data['limits']['expires_at'];
+        return $expiry !== null && $now >= new \DateTimeImmutable($expiry) ? 'expired' : $this->data['status'];
     }
 
     /** The caller must supply the complete, current, validated ancestry under the project lock. */

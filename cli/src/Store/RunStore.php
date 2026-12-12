@@ -48,7 +48,7 @@ final class RunStore
         $this->items->withLock(function () use ($run): void {
             $data = $run->toArray();
             $now = gmdate('Y-m-d\TH:i:s\Z');
-            if ($data['status'] !== 'active' || $data['status_reason'] !== null || $data['recovery'] !== null || $data['limits']['expires_at'] <= $now || $data['created_at'] !== $data['updated_at'] || $data['created_at'] > $now) throw new WorkflowException('Invalid initial run state or expiry.');
+            if ($data['status'] !== 'active' || $data['status_reason'] !== null || $data['recovery'] !== null || ($data['limits']['expires_at'] !== null && $data['limits']['expires_at'] <= $now) || $data['created_at'] !== $data['updated_at'] || $data['created_at'] > $now) throw new WorkflowException('Invalid initial run state or expiry.');
             foreach ($data['permissions']['roots'] as $root) $this->validateRoot($root);
             $path = $this->path($data['id']);
             if (file_exists($path) || is_link($path)) throw new WorkflowException('Run ID collision: '.$path);
@@ -71,7 +71,7 @@ final class RunStore
             if ($before['status'] === 'revoked' || $now < $before['updated_at'] || $data['updated_at'] < $before['updated_at'] || $data['updated_at'] > $now) throw new WorkflowException('Invalid transition or clock moved backwards.');
             $status = $data['status'];
             if (!in_array($status, ['active', 'blocked', 'interrupted', 'limit-exceeded', 'revoked'], true)
-                || ($status === 'active' && ($before['status'] === 'active' || $data['recovery'] === null || $data['limits']['expires_at'] <= $now))
+                || ($status === 'active' && ($before['status'] === 'active' || $data['recovery'] === null || ($data['limits']['expires_at'] !== null && $data['limits']['expires_at'] <= $now)))
                 || ($status === 'revoked' && $data['recovery'] !== $before['recovery'])) throw new WorkflowException('Invalid run transition.');
             $this->write($this->path($id), $after);
             return $after;

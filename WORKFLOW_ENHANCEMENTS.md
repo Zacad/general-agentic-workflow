@@ -1,5 +1,13 @@
 # Workflow Enhancements - Implementation Summary
 
+> Current-status note (2026-12-06): This is a historical implementation
+> summary, not current operating instructions.
+> The scope-exclusion table below is internally contradictory: current CLI
+> classification treats addition as non-material and removal as material.
+> The rollback commands below are historical and destructive, not instructions
+> to execute. Consult [AGENTS.md](AGENTS.md) and the
+> [current command contract](.agents/skills/workflow-cli/SKILL.md).
+
 ## Overview
 
 Three major enhancements have been implemented to address workflow pain points:

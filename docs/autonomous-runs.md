@@ -1,7 +1,8 @@
 # Autonomous runs
 
-Human-reviewed operation remains the default. The root `AGENTS.md` is the
-canonical contract; this guide does not override it or stricter host rules.
+Clear routine work need not create a run. Follow human or external review where
+actually required and honor the exact terms of any existing run. The root `AGENTS.md`
+is the canonical contract; this guide does not override it or stricter host rules.
 There is no daemon, unattended restart, exactly-once guarantee or security
 boundary here. The CLI records authority; the host must actually enforce its
 permissions and limits, and it does not authenticate agent independence.
@@ -14,10 +15,11 @@ If hard filesystem confinement is required, separately provide and verify host-e
 ## Authorize and anchor
 
 Obtain explicit authorization for this specific run: goal, measurable success
-criteria, allowed roots and actions, work boundaries, expiry, retry budget and
-action/time/cost limits. The kit does not require a token limit; any user-,
-project- or host-required token limit remains binding. An earlier run, a host
-setting or command flag is not consent. Check root and nested instructions,
+criteria, allowed roots and actions, and work boundaries. Do not invent expiry,
+root count, retry, action, time, cost or token limits; label suggestions as
+non-gating. Use and enforce limits actually required or authorized by the user,
+project or host. Existing run terms and ratified stops remain binding. An earlier
+run, a host setting or command flag is not consent. Check root and nested instructions,
 actual host permissions and child-session delegation. Ordinary local edits/tests
 within authorized owned paths are candidates only where allowed. For a usable,
 unexpired authorized run,
@@ -48,25 +50,42 @@ approval or permission for unrelated work. If bootstrap itself requires human
 approval or was not authorized, stop. Do not create implementation children or
 dispatch implementation before applicable scope approval.
 
-Substitute actual authorized values and a future UTC expiry below; this example
+Substitute actual authorized values below; this example
 is not authorization. Select only permitted actions, and repeat criteria, roots
 and actions as needed. Save the returned run ID as `run`.
 
 ```sh
 workflow run create --authorize-autonomous --goal "$goal" \
   --criterion "$criterion" --action scope-approve --action design-approve \
-  --action decide --action accept-review --root "$root" \
-  --expires-at "$expiry_utc" --max-roots "$max_roots"
+  --action decide --action accept-review --root "$root"
 workflow run show "$run" --json
 ```
 
+The CLI accepts `--expires-at "$expiry_utc"` and `--max-roots "$max_roots"`
+independently; add either when applicable. If supplied, expiry must be a future
+UTC value. Optional CLI fields do not waive any applicable restriction.
+
 Require `authority_usable` and verify exact goal, criteria, actions, roots and
-expiry. Structural ancestry does not prove semantic fit. Max roots counts only
+all supplied limits. `authority_usable` reflects effective status only: it is
+not proof of permission, scope or compliance with outside limits. Structural
+ancestry does not prove semantic fit. Max roots counts only
 declared anchors, not descendants; expiry applies to run-linked writes, not a
 host kill switch. More time, actions, unrelated standalone work or independent
 epics require a newly authorized run. Ask when scope or preference is uncertain.
 
+New records use version 2 with both limit keys present; `null` means only that
+the run file records no limit of that kind, not that unlimited work is authorized.
+Explicit roots and actions remain required even with no recorded maximum. Version
+1 records retain their original scalar limits and are not migrated on read or
+status changes. Older v1-only readers fail closed on v2: do not bypass their
+validation or let mixed-version clients overwrite records. Unknown versions and
+malformed records fail closed. Record and enforce outside limits separately.
+
 ## Coordinate and verify
+
+The staged procedure below applies to run authority and existing run terms that
+require it; it is not a universal ordinary-task approval or review procedure.
+Never use a newer general procedure to relax a ratified term of an existing run.
 
 Plan first, retain dependencies and one-writer ownership, stage epic then child
 scopes, and record the epic Design scope map. Inspect each exact packet and
@@ -116,8 +135,9 @@ follow-up or decision. `run show` has no success transition and proves no succes
 
 ## Limits, interruption and recovery
 
-Agree finite per-operation retry budgets and operational limits at run start;
-durably record attempts, reasons and remaining budget across sessions. The CLI
+Where applicable, durably record
+attempts, reasons and remaining budget across sessions. Omission does not authorize
+unlimited work. The CLI
 does not count actions, money, tokens or subprocesses and cannot stop dispatched
 work. When hard cumulative limits are required, verify host enforcement across
 parent/child sessions and resumption; block if unavailable. Stop on exhaustion,

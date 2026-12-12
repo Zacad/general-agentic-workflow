@@ -12,9 +12,11 @@ description: Resume or hand off work from the records alone, with current author
 1. Load the canonical root rules; surface missing/conflicting host merges. For
    an autonomous run, follow its reconciliation and authority checks in AGENTS
    and `docs/autonomous-runs.md` before resuming.
-   Run `workflow status`, then `ready` only if choosing work is unclear.
-2. Run the selected item's explicit role brief. Confirm identity, scope approval,
-   dependencies/ownership, Plan/Design, parent Design and relevant artifact paths.
+   For tracked work run `workflow status`, then `ready` only if choosing work
+   is unclear. A clear routine request need not create an item.
+2. Run the selected item's explicit role brief. Confirm identity, actual
+   authority and any binding approvals, dependencies/ownership, Plan/Design,
+   parent Design, applicable role and run conditions and relevant artifacts.
    Do not load full reports/history for a routine resume.
 3. Non-verifier roles may use the last receipt/open decision. Verifiers derive
    expectations without producer conclusions. Exact epic frame review uses

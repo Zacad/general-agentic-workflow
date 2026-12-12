@@ -13,21 +13,21 @@ canonical rules and exact scaffold/runtime contract.
 
 1. Inspect target root/nested instructions, harness configuration, `.agents/`
    and `.workflow/`. Propose per-path add, manual merge, keep or hold actions.
-2. Run the documented scaffold copy only after reviewing collisions. Default
-   is add-only; force is a deliberate kit-file refresh: it updates `.agents/`,
-   `docs/` and `cli/` and the marker-delimited managed block inside root
-   `AGENTS.md`, but is not a general managed updater. Review external
-   customizations before using it. Never import source workflow history or
-   follow held links/type conflicts.
-3. Root `AGENTS.md`: `install --force` refreshes only the block between the
-   `BEGIN/END KIT WORKFLOW RULES` markers; keep project rules outside them and
-   they survive updates. For a marker-free host `AGENTS.md` (a pre-5.3 install),
-    do a one-time merge or replacement to introduce the markers — review
-    missing/incomplete/conflicting rules rather than replace host authority.
-    Inspect marker layout before `--force`; duplicate/ambiguous pairs are not
-    reliably detected by the installer and require reviewed manual merge.
-   Follow the "gaining the markers" steps in `docs/install.md`. Check every role
-   still explicitly loads that root file when used separately.
+2. Review collisions and external customizations before the scaffold copy.
+    Add-only may leave mixed versions, not a migrated kit; partial updates do not
+    establish CLI or installed-target coherence. Force refreshes kit files and
+    the managed root block, not all host content. Never import source workflow
+    history or follow held links/type conflicts. If held old root, roles or
+    skills impose compatible stricter applicable instructions, following them
+    can be safe without migration; a separately authorized reviewed
+    target-specific merge or upgrade is another possible route. Check the actual
+    binary and help: new guidance cannot add flags to an old CLI. Stop affected
+    work if required guidance or a safe authorized combination is unresolved.
+3. Keep host rules outside the root `AGENTS.md` managed markers. Inspect marker
+   layout before force; missing, incomplete, conflicting or ambiguous markers
+   require a reviewed manual merge, not replacement of host authority. Follow
+   the "gaining the markers" steps in `docs/install.md`. Check every standalone
+   role still explicitly loads root.
    Fresh installs and reviewed managed-block refreshes distribute the autonomous
    contract, including its bounded public network default; they neither grant
    host permissions nor enable autonomous mode. Preserve stricter host rules.
@@ -42,8 +42,8 @@ canonical rules and exact scaffold/runtime contract.
    `workflow-*` agents are missing and you merge those `agents` entries,
    permissions and default/model choices additively. Expect
    `workflow-orchestrator` primary/default and explorer/worker/verifier
-   subagents; keep `{file:...}` role references root-relative. `.agents/skills/`
-   is auto-discovered. The installer also queries the target-scoped V2
+    subagents; keep `{file:...}` role references root-relative. `.agents/skills/`
+    is a discovery source where supported, not proof of actual loading. The installer also queries the target-scoped V2
    `/api/agent` catalog when `opencode` is on `PATH` and reports registered
    agents (graceful skip otherwise); reload first
    (`opencode api post /api/location/reload`) if agents are missing. All

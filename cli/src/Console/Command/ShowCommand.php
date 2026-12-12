@@ -8,6 +8,7 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Workflow\Read\HumanItemView;
 
 final class ShowCommand extends BaseCommand
 {
@@ -21,14 +22,24 @@ final class ShowCommand extends BaseCommand
         $this->setDescription('Print a raw item record. Human/debug use; the orchestrator should use brief.')
             ->addArgument('id', InputArgument::REQUIRED, 'Item ID.')
             ->addOption('section', null, InputOption::VALUE_REQUIRED, 'Print only one Markdown section.')
+            ->addOption('human', null, InputOption::VALUE_NONE, 'Print a human-first view.')
             ->addOption('json', null, InputOption::VALUE_NONE, 'Emit JSON.');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
+        if ($input->getOption('human') && ($input->getOption('json') || $input->getOption('section') !== null)) {
+            $output->writeln('The --human option cannot be combined with --section or --json.', OutputInterface::OUTPUT_RAW);
+            return self::INVALID;
+        }
         $store = $this->store($input);
         $id = (string) $input->getArgument('id');
         $item = $store->load($id);
+
+        if ($input->getOption('human')) {
+            $output->write(HumanItemView::render($item), false, OutputInterface::OUTPUT_RAW);
+            return self::SUCCESS;
+        }
 
         $section = (string) $input->getOption('section');
         if ($section !== '') {

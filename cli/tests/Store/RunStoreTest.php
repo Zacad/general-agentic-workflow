@@ -51,6 +51,80 @@ final class RunStoreTest extends WorkflowTestCase
         $run->assertAuthorized('decide', ['E-001'], new \DateTimeImmutable('2099-01-01T00:00:00Z'));
     }
 
+    public function testVersionedOptionalLimitsAndImmutableAuthority(): void
+    {
+        $this->rootItem();
+        $store = new RunStore($this->root);
+        $v1 = $this->record();
+        $store->create(Run::fromArray($v1));
+        $path = $this->root.'/.workflow/runs/'.$v1['id'].'.json';
+        $raw = file_get_contents($path);
+        self::assertSame($v1, $store->load($v1['id'])->toArray());
+        self::assertSame($raw, file_get_contents($path));
+        foreach (['version', 'expiry', 'max', 'roots', 'actions'] as $field) {
+            try {
+                $store->mutate($v1['id'], static function (Run $run) use ($field): Run {
+                    $data = $run->toArray();
+                    if ($field === 'version') $data['version'] = 2;
+                    if ($field === 'expiry') $data['limits']['expires_at'] = '2098-01-01T00:00:00Z';
+                    if ($field === 'max') $data['limits']['max_roots'] = 2;
+                    if ($field === 'roots') $data['permissions']['roots'] = ['E-002'];
+                    if ($field === 'actions') $data['permissions']['actions'] = ['scope-approve'];
+                    $data['status'] = 'revoked'; $data['status_reason'] = 'test';
+                    return Run::fromArray($data);
+                });
+                self::fail('Changed v1 '.$field);
+            } catch (WorkflowException) { self::assertSame($raw, file_get_contents($path)); }
+        }
+        foreach (['expires_at', 'max_roots'] as $field) {
+            $bad = $v1; $bad['limits'][$field] = null;
+            try { Run::fromArray($bad); self::fail('v1 null accepted'); } catch (WorkflowException) { self::assertTrue(true); }
+            unset($bad['limits'][$field]);
+            try { Run::fromArray($bad); self::fail('v1 missing accepted'); } catch (WorkflowException) { self::assertTrue(true); }
+        }
+        $store->mutate($v1['id'], static function (Run $run): Run {
+            $data = $run->toArray(); $data['status'] = 'blocked'; $data['status_reason'] = 'pause'; $data['recovery'] = 'inspect';
+            return Run::fromArray($data);
+        });
+        $after = $store->load($v1['id'])->toArray();
+        self::assertSame(1, $after['version']);
+        self::assertSame($v1['limits'], $after['limits']);
+        self::assertSame($v1['permissions'], $after['permissions']);
+        $v2 = $v1; $v2['version'] = 2; $v2['id'] = 'R-'.str_repeat('b', 32);
+        $v2['limits'] = ['expires_at' => null, 'max_roots' => null];
+        $store->create(Run::fromArray($v2));
+        $run = $store->load($v2['id']);
+        self::assertSame('active', $run->effectiveStatus(new \DateTimeImmutable('2200-01-01Z')));
+        $run->assertAuthorized('decide', ['T-001', 'E-001'], new \DateTimeImmutable('2200-01-01Z'));
+        foreach (['expires_at', 'max_roots'] as $field) {
+            $bad = $v2; unset($bad['limits'][$field]);
+            try { Run::fromArray($bad); self::fail('v2 missing accepted'); } catch (WorkflowException) { self::assertTrue(true); }
+        }
+        foreach ([['expires_at', 'bad'], ['max_roots', 0], ['max_roots', '1']] as [$field, $value]) {
+            $bad = $v2; $bad['limits'][$field] = $value;
+            try { Run::fromArray($bad); self::fail('v2 invalid accepted'); } catch (WorkflowException) { self::assertTrue(true); }
+        }
+        foreach (['version', 'expiry', 'max', 'roots', 'actions'] as $field) {
+            try {
+                $store->mutate($v2['id'], static function (Run $run) use ($field): Run {
+                    $data = $run->toArray();
+                    if ($field === 'version') { $data['version'] = 1; $data['limits'] = ['expires_at' => '2099-01-01T00:00:00Z', 'max_roots' => 1]; }
+                    if ($field === 'expiry') $data['limits']['expires_at'] = '2099-01-01T00:00:00Z';
+                    if ($field === 'max') $data['limits']['max_roots'] = 1;
+                    if ($field === 'roots') $data['permissions']['roots'] = ['E-002'];
+                    if ($field === 'actions') $data['permissions']['actions'] = ['scope-approve'];
+                    $data['status'] = 'revoked'; $data['status_reason'] = 'test';
+                    return Run::fromArray($data);
+                });
+                self::fail('Changed '.$field);
+            } catch (WorkflowException) { self::assertSame($v2, $store->load($v2['id'])->toArray()); }
+        }
+        $v2['limits']['expires_at'] = '2099-01-01T00:00:00Z';
+        self::assertSame('expired', Run::fromArray($v2)->effectiveStatus(new \DateTimeImmutable('2099-01-01T00:00:00Z')));
+        $v2['status'] = 'revoked'; $v2['status_reason'] = 'stop';
+        self::assertSame('revoked', Run::fromArray($v2)->effectiveStatus(new \DateTimeImmutable('2200-01-01Z')));
+    }
+
     public function testLockContentionAndCollision(): void
     {
         $this->rootItem();
@@ -77,7 +151,7 @@ final class RunStoreTest extends WorkflowTestCase
         $record = $this->record();
         foreach ([
             ['autonomous', false], ['goal', '  '], ['success_criteria', []], ['id', '../bad'],
-            ['version', 2], ['status', 'success'], ['status_reason', 'unexpected'],
+            ['version', 3], ['status', 'success'], ['status_reason', 'unexpected'],
             ['updated_at', '2019-01-01T00:00:00Z'],
         ] as [$field, $value]) {
             $bad = $record; $bad[$field] = $value;

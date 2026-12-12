@@ -18,7 +18,7 @@ final class InstallScaffoldTest extends WorkflowTestCase
         mkdir($this->root, 0777, true);
         $this->kit = $this->root.'/kit';
         foreach ([
-            'AGENTS.md' => 'kit rules',
+            'AGENTS.md' => "<!-- BEGIN KIT WORKFLOW RULES (managed) -->\nkit rules\n<!-- END KIT WORKFLOW RULES -->\n",
             'README.md' => 'kit readme',
             'LICENSE' => 'kit license',
             '.agents/skills/example/SKILL.md' => 'kit skill',
@@ -62,6 +62,9 @@ exit($application->run(new Symfony\Component\Console\Input\ArrayInput($input)));
 
     protected function tearDown(): void
     {
+        if (getenv('WORKFLOW_PRESERVE_TEST_FIXTURES') === '1') {
+            return;
+        }
         $iterator = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($this->root, \FilesystemIterator::SKIP_DOTS),
             \RecursiveIteratorIterator::CHILD_FIRST,
@@ -116,7 +119,7 @@ echo \''.$payload.'\'
         $target = $this->root.'/host/missing/project';
         [$exit, $output] = $this->install($target);
         self::assertSame(0, $exit, $output);
-        self::assertSame('kit rules', file_get_contents($target.'/AGENTS.md'));
+        self::assertSame($this->managedDoc('kit rules'), file_get_contents($target.'/AGENTS.md'));
         self::assertSame('kit readme', file_get_contents($target.'/README.md'));
         self::assertSame('kit license', file_get_contents($target.'/LICENSE'));
         self::assertSame('kit skill', file_get_contents($target.'/.agents/skills/example/SKILL.md'));
@@ -136,7 +139,7 @@ echo \''.$payload.'\'
         );
         self::assertSame('workflow-orchestrator', $config['default_agent']);
         self::assertStringContainsString('opencode CLI not found on PATH', $output);
-        self::assertStringContainsString('Manually merge the kit AGENTS.md', $output);
+        self::assertStringContainsString('no manual merge is needed for this contract', $output);
         self::assertStringContainsString('composer install --no-dev', $output);
     }
 
@@ -273,6 +276,7 @@ echo \''.$payload.'\'
         self::assertStringNotContainsString('rules v1', $agents, 'stale managed block must be replaced');
         self::assertStringContainsString('# My Project', $agents, 'host preamble must survive');
         self::assertStringContainsString('keep me', $agents, 'host postamble must survive');
+        self::assertSame($this->managedDoc('rules v2', '# My Project', "## Host notes\nkeep me"), $agents);
         self::assertStringContainsString('Refreshed the marker-delimited AGENTS.md section', $output);
     }
 
@@ -287,7 +291,7 @@ echo \''.$payload.'\'
         [$exit, $output] = $this->install($target, false);
         self::assertSame(0, $exit, $output);
         self::assertSame($before, (string) file_get_contents($target.'/AGENTS.md'), 'default install must not touch AGENTS.md');
-        self::assertStringContainsString('Manually merge the kit AGENTS.md', $output);
+        self::assertStringContainsString('managed section differs and was preserved', $output);
         self::assertStringNotContainsString('Refreshed the marker-delimited', $output);
     }
 
@@ -302,7 +306,213 @@ echo \''.$payload.'\'
         [$exit, $output] = $this->install($target, true);
         self::assertSame(0, $exit, $output);
         self::assertSame($hostOnly, (string) file_get_contents($target.'/AGENTS.md'), 'marker-free host file is never rewritten');
-        self::assertStringContainsString('Manually merge the kit AGENTS.md', $output);
+        self::assertStringContainsString('reviewed manual merge', $output);
+    }
+
+    public static function ambiguousMarkers(): array
+    {
+        $begin = '<!-- BEGIN KIT WORKFLOW RULES (managed) -->';
+        $end = '<!-- END KIT WORKFLOW RULES -->';
+        return [
+            'missing begin' => ["old\n$end"],
+            'missing end' => ["$begin\nold"],
+            'reversed' => ["$end\n$begin"],
+            'duplicate' => ["$begin\nold\n$end\n$begin\nold\n$end"],
+            'nested' => ["$begin\n$begin\nold\n$end\n$end"],
+            'partial extra' => ["$begin\nold\n$end\n<!-- BEGIN KIT WORKFLOW RULES"],
+            'short partial extra' => ["$begin\nold\n$end\n<!-- BEGIN KIT WORKFLOW"],
+            'truncated nested begin KI' => ["$begin\nold managed\n<!-- BEGIN KI\nHOST PRIVATE\n$end"],
+            'truncated nested end KI' => ["$begin\nold managed\n<!-- END KI\nHOST PRIVATE\n$end"],
+            'truncated nested begin K' => ["$begin\nold managed\n<!-- BEGIN K\nHOST PRIVATE\n$end"],
+            'truncated before pair' => ["<!-- BEGIN KI\nHOST PRIVATE\n$begin\nold\n$end"],
+            'truncated after pair' => ["$begin\nold\n$end\n<!-- END KI\nHOST PRIVATE"],
+            'truncated after ordinary comment on same line' => ["$begin\n<!-- ordinary --> <!-- BEGIN KI\nHOST PRIVATE\n$end"],
+            'nested hyphen' => ["$begin\nold\n<!-- BEGIN KIT-WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested joined' => ["$begin\nold\n<!-- BEGIN KITWORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested separators' => ["$begin\nold\n<!-- BEGIN KIT_WORKFLOW-RULES -->\nHOST PRIVATE\n$end"],
+            'nested truncated workflow' => ["$begin\nold\n<!-- BEGIN KIT-WORKF -->\nHOST PRIVATE\n$end"],
+            'nested workflow substitution' => ["$begin\nold\n<!-- BEGIN KIT W0RKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested kit substitution' => ["$begin\nold\n<!-- BEGIN K1T WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested deleted character' => ["$begin\nold\n<!-- BEGIN KIT WRKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested inserted character' => ["$begin\nold\n<!-- BEGIN KIT WOORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested transposition' => ["$begin\nold\n<!-- BEGIN KIT WROKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested end lookalike with annotation' => ["$begin\nold\n<!-- END KIT W0RKFLOW RULES (local) -->\nHOST PRIVATE\n$end"],
+            'direction insertion' => ["$begin\nold\n<!-- BEGINN KIT WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'direction substitution' => ["$begin\nold\n<!-- BEG1N KIT WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'direction transposition with payload typo' => ["$begin\nold\n<!-- BGEIN KIT W0RKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'missing direction' => ["$begin\nold\n<!-- KIT WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'unknown direction' => ["$begin\nold\n<!-- OPEN KIT WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'combined extra direction' => ["$begin\nold\n<!-- BEGINN KIT WORKFLOW -->\nHOST PRIVATE\n$end"],
+            'combined direction substitution' => ["$begin\nold\n<!-- BEG1N KIT WORKFLOW -->\nHOST PRIVATE\n$end"],
+            'case and separators' => ["$begin\nold\n<!-- beginn kIt-_workFlow notes -->\nHOST PRIVATE\n$end"],
+            'end extra direction' => ["$begin\nold\n<!-- ENDD KIT-WORKFLOW -->\nHOST PRIVATE\n$end"],
+            'end substitution and unclosed' => ["$begin\nold\n<!-- E1D KIT WORKFLOW\nHOST PRIVATE\n$end"],
+            'candidate before pair' => ["<!-- BEG1N KIT WORKFLOW -->\n$begin\nold\n$end"],
+            'candidate after pair' => ["$begin\nold\n$end\n<!-- BEGINN KIT WORKFLOW -->"],
+            'candidate after ordinary on same line' => ["$begin\nold\n<!-- ordinary --> <!-- BEGINN KIT WORKFLOW -->\nHOST PRIVATE\n$end"],
+            'marker-like ordinary comment' => ["$begin\nold\n<!-- BEGIN KIT WORKFLOW NOTES -->\nHOST PRIVATE\n$end"],
+            'nested malformed opener' => ["$begin\nold\n<!- BEGIN KIT WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested extra opener hyphen' => ["$begin\nold\n<!--- BEGIN KIT WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested extra opener hyphens' => ["$begin\nold\n<!----- END KIT WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested truncated direction' => ["$begin\nold\n<!-- BEGI KIT WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested truncated begin BE' => ["$begin\nold\n<!-- BE KIT WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested truncated begin B' => ["$begin\nold\n<!-- B KIT WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'nested truncated end E' => ["$begin\nold\n<!-- E KIT WORKFLOW RULES -->\nHOST PRIVATE\n$end"],
+            'begin lookalike' => ["<!-- BEGIN KIT WORKFLOW RULES EXTRA -->\nold\n$end"],
+            'end lookalike' => ["$begin\nold\n<!-- END KIT WORKFLOW RULES EXTRA -->"],
+        ];
+    }
+
+    public function testUnrelatedCommentsDoNotBlockValidForceRefresh(): void
+    {
+        $target = $this->root.'/host-unrelated-comments';
+        $before = $this->managedDoc("old\n<!-- BEGIN KITTEN -->\n<!-- ordinary -->", "<!-- BEGIN KEEP -->\nhost prefix", "<!-- END KITCHEN -->\nhost suffix");
+        $this->put($target.'/AGENTS.md', $before);
+        [$exit, $output] = $this->install($target, true);
+        self::assertSame(0, $exit, $output);
+        self::assertSame($this->managedDoc('kit rules', "<!-- BEGIN KEEP -->\nhost prefix", "<!-- END KITCHEN -->\nhost suffix"), file_get_contents($target.'/AGENTS.md'));
+        self::assertStringContainsString('Refreshed the marker-delimited', $output);
+        self::assertStringNotContainsString('reviewed manual merge', $output);
+        self::assertStringContainsString('Review host customizations and the AGENTS.md replacement region before force', $output);
+    }
+
+    public static function validManagedBlocks(): array
+    {
+        return [
+            'unannotated' => ["<!-- BEGIN KIT WORKFLOW RULES -->\nold\n<!-- END KIT WORKFLOW RULES -->"],
+            'annotated' => ["<!-- BEGIN KIT WORKFLOW RULES (local annotation) -->\nold\n<!-- END KIT WORKFLOW RULES -->"],
+            'crlf and whitespace' => ["<!-- BEGIN KIT WORKFLOW RULES --> \t\r\nold\r\n<!-- END KIT WORKFLOW RULES --> \t"],
+            'ordinary nested comments' => ["<!-- BEGIN KIT WORKFLOW RULES -->\n<!-- BEGIN KITTEN -->\n<!-- regular note -->\nold\n<!-- END KIT WORKFLOW RULES -->"],
+        ];
+    }
+
+    #[DataProvider('validManagedBlocks')]
+    public function testValidBlocksRefreshAndPreserveHostSurroundings(string $block): void
+    {
+        $target = $this->root.'/valid-variation';
+        $before = "host prefix\0\n".$block."\nhost suffix\0\n";
+        $this->put($target.'/AGENTS.md', $before);
+        [$exit, $output] = $this->install($target, true);
+        self::assertSame(0, $exit, $output);
+        // Trailing whitespace following the END marker belongs to the host suffix.
+        $trailing = str_ends_with($block, " \t") ? " \t" : '';
+        $expected = "host prefix\0\n".rtrim($this->managedDoc('kit rules'), "\n").$trailing."\nhost suffix\0\n";
+        self::assertSame($expected, file_get_contents($target.'/AGENTS.md'));
+        self::assertStringContainsString('Refreshed the marker-delimited', $output);
+        self::assertStringNotContainsString('reviewed manual merge', $output);
+    }
+
+    public function testVerifierTruncatedNestedMarkerRemainsByteForByte(): void
+    {
+        $target = $this->root.'/verifier-partial';
+        $before = "HOST PREFIX\n<!-- BEGIN KIT WORKFLOW RULES (managed) -->\nold managed\n<!-- BEGIN KI\nHOST PRIVATE\n<!-- END KIT WORKFLOW RULES -->\nHOST SUFFIX\n";
+        $this->put($target.'/AGENTS.md', $before);
+        [$exit, $output] = $this->install($target, true);
+        self::assertSame(0, $exit, $output);
+        self::assertSame($before, file_get_contents($target.'/AGENTS.md'));
+        self::assertStringContainsString('reviewed manual merge', $output);
+        self::assertStringNotContainsString('Refreshed the marker-delimited', $output);
+    }
+
+    #[DataProvider('ambiguousMarkers')]
+    public function testAmbiguousTargetIsNeverChanged(string $markers): void
+    {
+        foreach ([true, false] as $force) {
+            $target = $this->root.'/host-'.($force ? 'force' : 'add');
+            $before = "host prefix\n".$markers."\nhost suffix\n";
+            $this->put($target.'/AGENTS.md', $before);
+            [$exit, $output] = $this->install($target, $force);
+            self::assertSame(0, $exit, $output);
+            self::assertSame($before, file_get_contents($target.'/AGENTS.md'));
+            self::assertStringContainsString('reviewed manual merge', $output);
+            self::assertStringNotContainsString('Refreshed the marker-delimited', $output);
+        }
+    }
+
+    public static function boundedMarkerLimits(): array
+    {
+        return [
+            'two direction edits' => ['BEG1NN KIT WORKFLOW'],
+            'short payload with direction typo' => ['BEGINN KIT WORKFLO'],
+        ];
+    }
+
+    #[DataProvider('boundedMarkerLimits')]
+    public function testOutOfFamilyMarkerMayBeReplacedByForce(string $comment): void
+    {
+        $target = $this->root.'/bounded-limit';
+        $before = $this->managedDoc("old\n<!-- ".$comment." -->\nHOST PRIVATE", "prefix\0", "suffix\0");
+        $this->put($target.'/AGENTS.md', $before);
+        [$exit, $output] = $this->install($target, true);
+        self::assertSame(0, $exit, $output);
+        self::assertSame($this->managedDoc('kit rules', "prefix\0", "suffix\0"), file_get_contents($target.'/AGENTS.md'));
+        self::assertStringContainsString('Refreshed the marker-delimited', $output);
+        self::assertStringContainsString('marker checks can miss malformed markers', $output);
+    }
+
+    #[DataProvider('ambiguousMarkers')]
+    public function testAmbiguousSourceIsHeldWithoutCopy(string $markers): void
+    {
+        $this->put($this->kit.'/AGENTS.md', $markers);
+        $target = $this->root.'/host';
+        [$exit, $output] = $this->install($target);
+        self::assertSame(1, $exit, $output);
+        self::assertFileDoesNotExist($target.'/AGENTS.md');
+        self::assertStringContainsString('installation is incomplete', $output);
+    }
+
+    #[DataProvider('forceModes')]
+    public function testCurrentBlockNeedsNoManualMergeAndPreservesHostBytes(bool $force): void
+    {
+        $target = $this->root.'/current';
+        $before = $this->managedDoc('kit rules', "host prefix\0", "host suffix\0");
+        $this->put($target.'/AGENTS.md', $before);
+        [$exit, $output] = $this->install($target, $force);
+        self::assertSame(0, $exit, $output);
+        self::assertSame($before, file_get_contents($target.'/AGENTS.md'));
+        self::assertStringContainsString('already current; no manual merge', $output);
+    }
+
+    #[DataProvider('forceModes')]
+    public function testLinkedConfigIsHeldWithoutReading(bool $force): void
+    {
+        $target = $this->root.'/config-link';
+        $this->put($this->root.'/external/config', '{"secret":"NEVER_PRINT_THIS"}');
+        mkdir($target);
+        symlink($this->root.'/external/config', $target.'/opencode.json');
+        [$exit, $output] = $this->install($target, $force);
+        self::assertSame(0, $exit, $output);
+        self::assertTrue(is_link($target.'/opencode.json'));
+        self::assertSame('{"secret":"NEVER_PRINT_THIS"}', file_get_contents($this->root.'/external/config'));
+        self::assertStringContainsString('held without reading', $output);
+        self::assertStringNotContainsString('NEVER_PRINT_THIS', $output);
+    }
+
+    public function testExistingConfigDirectoryIsHeld(): void
+    {
+        $target = $this->root.'/config-directory';
+        mkdir($target.'/opencode.json', 0777, true);
+        [$exit, $output] = $this->install($target);
+        self::assertSame(0, $exit, $output);
+        self::assertDirectoryExists($target.'/opencode.json');
+        self::assertStringContainsString('link or wrong type; held', $output);
+    }
+
+    public function testInitializerFailureCanBeReconciledAndRetried(): void
+    {
+        $target = $this->root.'/partial';
+        mkdir($target);
+        symlink($this->root.'/missing', $target.'/.workflow');
+        [$exit, $output] = $this->install($target);
+        self::assertSame(1, $exit, $output);
+        self::assertStringContainsString('Earlier writes may remain', $output);
+        self::assertFileExists($target.'/AGENTS.md');
+        self::assertTrue(is_link($target.'/.workflow'));
+        unlink($target.'/.workflow'); // This test created this exact link.
+        [$exit, $output] = $this->install($target);
+        self::assertSame(0, $exit, $output);
+        self::assertStringContainsString('already current; no manual merge', $output);
+        self::assertFileExists($target.'/.workflow/PRD.md');
     }
 
     public static function containedTargets(): array
@@ -423,7 +633,7 @@ echo \''.$payload.'\'
         symlink($external.'/absent', $target.'/docs/dangling-link');
 
         [$exit, $output] = $this->install($target, $force);
-        self::assertSame(0, $exit, $output);
+        self::assertSame(1, $exit, $output);
         foreach (['AGENTS.md', 'LICENSE', '.agents', 'cli', 'docs/.gitignore', 'docs/destination-link', 'docs/dangling-link', 'docs/linked-directory'] as $link) {
             self::assertTrue(is_link($target.'/'.$link), $link);
         }
@@ -447,7 +657,7 @@ echo \''.$payload.'\'
         rename($this->kit.'/.agents', $this->kit.'/source-agents');
         symlink($this->kit.'/source-agents', $this->kit.'/.agents');
         [$exit, $output] = $this->install($this->root.'/host', true);
-        self::assertSame(0, $exit, $output);
+        self::assertSame(1, $exit, $output);
         self::assertFileDoesNotExist($this->root.'/host/AGENTS.md');
         self::assertDirectoryDoesNotExist($this->root.'/host/.agents');
     }
@@ -498,6 +708,8 @@ echo \''.$payload.'\'
         [$exit, $output] = $this->install($target, true);
         self::assertNotSame(0, $exit, $output);
         self::assertStringContainsString('Unsafe initializer path', $output);
+        self::assertStringContainsString('Earlier writes may remain', $output);
+        self::assertFileExists($target.'/AGENTS.md');
         self::assertSame('untouched', file_get_contents($this->root.'/external/sentinel'));
         self::assertSame(['sentinel'], array_values(array_diff(scandir($this->root.'/external'), ['.', '..'])));
         self::assertSame($type === 'link', is_link($path));

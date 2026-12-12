@@ -11,6 +11,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Workflow\Domain\Item;
 use Workflow\Domain\Phase;
 use Workflow\Domain\Status;
+use Workflow\Domain\WorkflowException;
 use Workflow\Store\ItemStore;
 
 final class PlanCommand extends BaseCommand
@@ -68,15 +69,24 @@ final class PlanCommand extends BaseCommand
         $content = trim((string) $text);
 
         $store = $this->store($input);
-        $store->mutate($id, function (Item $item) use ($content, $phase, $start): void {
-            $item->body = ItemStore::replaceSection($item->body, 'Plan', $content);
-            if ($phase !== null) {
-                $item->phase = $phase;
+        try {
+            $store->mutate($id, function (Item $item) use ($content, $phase, $start): void {
+                $item->body = ItemStore::replaceSection($item->body, 'Plan', $content);
+                if ($phase !== null) {
+                    $item->phase = $phase;
+                }
+                if ($start) {
+                    $item->status = Status::InProgress;
+                }
+            }, (object) ['phase' => $phase === Phase::Implement, 'status' => $start]);
+        } catch (WorkflowException $exception) {
+            if (!str_contains($exception->getMessage(), 'implementation marker requires')
+                && !str_contains($exception->getMessage(), 'ambiguous Design layout')) {
+                throw $exception;
             }
-            if ($start) {
-                $item->status = Status::InProgress;
-            }
-        });
+            $output->writeln($exception->getMessage(), OutputInterface::OUTPUT_RAW);
+            return self::INVALID;
+        }
 
         $output->writeln(sprintf('Plan updated for %s', $id));
         $this->refreshBoard($input, $output);

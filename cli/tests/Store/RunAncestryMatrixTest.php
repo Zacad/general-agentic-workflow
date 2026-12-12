@@ -82,7 +82,12 @@ final class RunAncestryMatrixTest extends WorkflowTestCase
     public function testExpiryEqualityAtInitialAndFinalAuthorization(): void
     {
         $path = $this->store->itemPath('S-001'); $before = file_get_contents($path);
-        foreach ([['2099-01-01T00:00:00Z'], ['2098-12-31T23:59:59Z', '2099-01-01T00:00:00Z']] as $times) {
+        $runs = new RunStore($this->root);
+        $v2 = $runs->load(self::RUN)->toArray();
+        $v2['version'] = 2; $v2['id'] = 'R-'.str_repeat('b', 32); $v2['limits']['max_roots'] = null;
+        $runs->create(Run::fromArray($v2));
+        foreach ([self::RUN, $v2['id']] as $runId) {
+          foreach ([['2099-01-01T00:00:00Z'], ['2098-12-31T23:59:59Z', '2099-01-01T00:00:00Z']] as $times) {
             $script = <<<'PHP'
 namespace Workflow\Store {
     function time() { $index = $GLOBALS['index']++; return strtotime($GLOBALS['times'][min($index, count($GLOBALS['times']) - 1)]); }
@@ -93,12 +98,13 @@ namespace {
     catch (Workflow\Domain\WorkflowException $e) { echo $GLOBALS['index']; }
 }
 PHP;
-            $proc = proc_open([PHP_BINARY, '-r', $script, dirname(__DIR__, 2).'/vendor/autoload.php', $this->root, self::RUN, json_encode($times, JSON_THROW_ON_ERROR)], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+            $proc = proc_open([PHP_BINARY, '-r', $script, dirname(__DIR__, 2).'/vendor/autoload.php', $this->root, $runId, json_encode($times, JSON_THROW_ON_ERROR)], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
             fclose($pipes[0]); $out = stream_get_contents($pipes[1]); fclose($pipes[1]); $err = stream_get_contents($pipes[2]); fclose($pipes[2]);
             self::assertSame(0, proc_close($proc), $err);
             self::assertSame((string) count($times), $out);
             self::assertSame($before, file_get_contents($path));
             self::assertSame([], glob(dirname($path).'/.item.md.*.tmp'));
+          }
         }
     }
 

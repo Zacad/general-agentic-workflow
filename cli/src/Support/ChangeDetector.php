@@ -55,8 +55,11 @@ final class ChangeDetector
         $scopeOutRemoved = array_diff($approved['scope_out'], $current->scopeOut);
         $scopeOutAdded = array_diff($current->scopeOut, $approved['scope_out']);
 
-        if ($scopeInRemoved !== [] || $scopeOutRemoved !== []) {
-            $material[] = 'scope reduced (removed in-scope or added out-of-scope items)';
+        if ($scopeInRemoved !== []) {
+            $material[] = sprintf('removed %d item(s) from scope.in', count($scopeInRemoved));
+        }
+        if ($scopeOutRemoved !== []) {
+            $material[] = sprintf('removed %d item(s) from scope.out', count($scopeOutRemoved));
         }
         if ($scopeInAdded !== []) {
             $nonMaterial[] = sprintf('added %d item(s) to scope.in', count($scopeInAdded));

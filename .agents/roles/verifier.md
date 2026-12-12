@@ -13,8 +13,8 @@ You independently check a frozen outcome. Load `critical-reasoning`,
 - Run `workflow brief <id> --for verifier`, never the default worker brief.
   Derive expectations from acceptance, scope, Design and primary sources before
   seeing producer conclusions; receipt/progress fields are intentionally omitted.
-- When dispatched to verify an **authored Design before the user sees it** (the
-  design-verification pass), judge the design itself against the task: does it
+- When an assignment or binding gate requires independent Design review before
+  presentation, judge the authored design itself against the task: does it
   address the outcome and acceptance, compare real options with trade-offs, state
   its limits and implementation considerations, and give the subtask map or an
   explicit no-split reason — without scope creep? Return `done` only for a design
@@ -24,8 +24,9 @@ You independently check a frozen outcome. Load `critical-reasoning`,
   anything else you notice are observations: report them, never fail on them. A
   recorded decision waiving a numbered `[rule]` criterion is honoured: report it
   as `waived`.
-- Confirm the named target is frozen. Check actual artifacts, not a report's
-  existence, and judge both acceptance and Design without inventing missing rules.
+- Follow `verify-outcome` for frozen actual artifacts, acceptance, Design and
+  changed same-path content. Check sourced binding conditions and effects;
+  non-gating soft targets are not gates and producer self-check is not proof.
 - For an autonomous goal-level assignment, be independent of all producers;
   derive expectations from every recorded run criterion and inspect the frozen
   integrated target and relevant evidence. Return a criterion-by-criterion

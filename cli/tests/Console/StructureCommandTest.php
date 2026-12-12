@@ -125,9 +125,9 @@ final class StructureCommandTest extends WorkflowTestCase
         [$exit, $output] = $this->runCli(['command' => 'set', 'id' => 'T-002', 'assignments' => ['status=in-progress']]);
         self::assertSame(0, $exit, $output);
         [$exit, $output] = $this->runCli(['command' => 'validate']);
-        self::assertSame(1, $exit, $output);
+        self::assertSame(0, $exit, $output);
         self::assertStringContainsString('standalone task without standalone_reason', $output);
-        self::assertStringContainsString('in-progress without approval', $output);
+        self::assertStringContainsString('no scope approval recorded', $output);
         self::assertStringContainsString('verify without a plan', $output);
         self::assertStringContainsString('verify without a design', $output);
     }
@@ -160,5 +160,44 @@ final class StructureCommandTest extends WorkflowTestCase
         self::assertStringContainsString('subtask parent must be a task, got epic.', $output);
         self::assertSame($before, $this->bytes());
         self::assertDirectoryDoesNotExist($this->store->itemsDir().'/E-001');
+    }
+    public function testMalformedLegacyApprovalKeepsTerminalAndEpicValidationErrorsInActualCli(): void
+    {
+        foreach ([
+            ['T-001', 'task', 'done', "approval: bad\n", 'done without approval'],
+            ['E-001', 'epic', 'in-progress', "approval: bad\n", 'in-progress without approval'],
+            ['T-001', 'task', 'cancelled', "approval:\n  at: ''\n  by: human\n  scope_hash: bad\n", 'approval is stale'],
+            ['T-001', 'task', 'cancelled', "design_approval:\n  at: ''\n  by: human\n  design_hash: bad\n", 'design approval is stale'],
+        ] as $index => [$id, $kind, $status, $approval, $expected]) {
+            $project = $this->root.'/severity-'.$index;
+            $dir = $project.'/.workflow/items/'.$id;
+            mkdir($dir, 0777, true);
+            $raw = "---\nid: $id\nkind: $kind\ntitle: Fixture\nstatus: $status\nphase: verify\nstandalone_reason: fixture\n".$approval."---\n\n## Design\n\nfixture\n";
+            file_put_contents($dir.'/item.md', $raw);
+            file_put_contents($project.'/.workflow/board.html', "fixture board\n");
+            foreach ([false, true] as $json) {
+                $command = [PHP_BINARY, dirname(__DIR__, 2).'/bin/workflow', '--project', $project, 'validate'];
+                if ($json) {
+                    $command[] = '--json';
+                }
+                $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $project, ['PATH' => '']);
+                self::assertIsResource($process);
+                $output = stream_get_contents($pipes[1]);
+                $error = stream_get_contents($pipes[2]);
+                fclose($pipes[1]); fclose($pipes[2]);
+                self::assertSame(1, proc_close($process), $output.$error);
+                self::assertStringContainsString('malformed approval metadata', $output);
+                if ($json) {
+                    $decoded = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+                    self::assertFalse($decoded['ok']);
+                    self::assertStringContainsString($expected, implode("\n", $decoded['errors']));
+                } else {
+                    self::assertStringContainsString('ERROR', $output);
+                    self::assertStringContainsString($expected, $output);
+                }
+                self::assertSame($raw, file_get_contents($dir.'/item.md'));
+                self::assertSame("fixture board\n", file_get_contents($project.'/.workflow/board.html'));
+            }
+        }
     }
 }

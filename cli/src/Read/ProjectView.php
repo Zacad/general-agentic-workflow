@@ -5,13 +5,33 @@ declare(strict_types=1);
 namespace Workflow\Read;
 
 use Workflow\Domain\Item;
+use Workflow\Domain\FrontMatter;
 use Workflow\Domain\Kind;
+use Workflow\Domain\RoutineAssessment;
 use Workflow\Domain\Status;
+use Workflow\Domain\WorkflowException;
 use Workflow\Store\ItemStore;
 use Workflow\Validate\ItemValidator;
 
 final class ProjectView
 {
+    public const MISSING_DESIGN_WARNING = 'no syntactically present Design; participating implementation starts require one; design work remains possible.';
+    public const MALFORMED_APPROVAL_NOTICE = 'malformed approval metadata; inspect the record and applicable restrictions.';
+
+    /** @var array<string, array{approval: bool, design_approval: bool}> */
+    private array $approvalIntegrity = [];
+
+    /** @return array{design_presence: string, implementation_start_warning: ?string} */
+    public static function designAdvisory(Item $item): array
+    {
+        $presence = !$item->status->isOpen() || !in_array($item->kind, [Kind::Task, Kind::Subtask], true)
+            ? 'not-applicable' : ($item->hasPresentDesign() ? 'present' : 'missing');
+        return [
+            'design_presence' => $presence,
+            'implementation_start_warning' => $presence === 'missing' ? self::MISSING_DESIGN_WARNING : null,
+        ];
+    }
+
     public function __construct(private readonly ItemStore $store)
     {
     }
@@ -46,12 +66,11 @@ final class ProjectView
             return null;
         }
 
-        if ($item->approval === null) {
-            return 'not approved';
-        }
-
-        if ($item->hasStaleApproval()) {
-            return 'stale approval';
+        $reason = in_array($item->kind, [Kind::Task, Kind::Subtask], true)
+            ? $this->integrityBlockReason($item)
+            : $this->approvalBlockReason($item, true);
+        if ($reason !== null && $reason !== 'design not approved') {
+            return $reason;
         }
 
         $waiting = [];
@@ -68,12 +87,139 @@ final class ProjectView
             return 'waits on '.implode(', ', $waiting);
         }
 
-        $design = $this->designGateReason($item);
-        if ($design !== null) {
-            return $design;
-        }
+        return $reason;
+    }
 
+    /** A label for store-loaded records; it is not an authorization or proof. */
+    public function routineLabel(Item $item): string
+    {
+        $assessment = RoutineAssessment::evaluate($item);
+        if ($this->malformedApproval($item, 'approval') || $this->malformedApproval($item, 'design_approval')) {
+            return $assessment['status'].'; '.self::MALFORMED_APPROVAL_NOTICE;
+        }
+        $direct = RoutineAssessment::directProvenance($item);
+        $notice = 'direct automated history recorded; the existing routine self-check closure route does not accept direct automated provenance; check any applicable run and restrictions.';
+        if ($direct !== null && $assessment['status'] === 'malformed' && $assessment['reason'] === $direct) {
+            return $notice;
+        }
+        if ($direct !== null && $assessment['status'] === 'absent') {
+            return 'absent; '.$assessment['reason'].' '.$notice;
+        }
+        return match ($assessment['status']) {
+            'current' => 'current; not approval or permission',
+            'stale' => 'stale; assessment fingerprint does not match the current target; the existing self-check route may require reassessment.',
+            default => $assessment['status'].'; '.$assessment['reason'],
+        };
+    }
+
+    /**
+     * Worker packets for ongoing legacy work remain accessible. A routine
+     * record must not use a stale or malformed assessment as a substitute
+     * for the standard route.
+     *
+     * @param array<string, Item> $items
+     */
+    public function workerBlockReason(Item $item, array $items): ?string
+    {
+        if (in_array($item->kind, [Kind::Task, Kind::Subtask], true)
+            && in_array($item->status, [Status::Todo, Status::InProgress], true)) {
+            return $this->integrityBlockReason($item);
+        }
+        if ($item->status === Status::Todo) {
+            return $this->blockReason($item, $items);
+        }
+        if ($item->status === Status::InProgress) {
+            return $this->approvalBlockReason($item, false);
+        }
         return null;
+    }
+
+    private function integrityBlockReason(Item $item): ?string
+    {
+        $assessment = RoutineAssessment::evaluate($item);
+        $direct = RoutineAssessment::directProvenance($item);
+        if ($assessment['status'] === 'malformed'
+            && !($direct !== null && $assessment['reason'] === $direct)) {
+            return 'malformed routine assessment: '.$assessment['reason'];
+        }
+        return null;
+    }
+
+    /** @return list<string> */
+    public function historyWarnings(Item $item): array
+    {
+        $warnings = [];
+        if ($this->malformedApproval($item, 'approval')) {
+            $warnings[] = 'malformed scope approval metadata; inspect the record and applicable restrictions.';
+        } elseif ($item->hasStaleApproval()) {
+            $warnings[] = 'recorded approval does not cover current scope; check applicable authority and gates.';
+        } elseif ($item->approval === null) {
+            $warnings[] = 'no scope approval recorded; check applicable authority and gates.';
+        }
+        if (in_array($item->kind, [Kind::Task, Kind::Subtask], true)) {
+            if ($this->malformedApproval($item, 'design_approval')) {
+                $warnings[] = 'malformed Design approval metadata; inspect the record and applicable restrictions.';
+            } elseif ($item->hasStaleDesignApproval()) {
+                $warnings[] = 'recorded approval does not cover current Design; check applicable authority and gates.';
+            } elseif ($item->designApproval === null) {
+                $warnings[] = 'no Design approval recorded; check applicable authority and gates.';
+            }
+        }
+        if (RoutineAssessment::evaluate($item)['status'] === 'stale') {
+            $warnings[] = $this->routineLabel($item);
+        }
+        return $warnings;
+    }
+
+    /**
+     * The legacy Item parser can discard or coerce invalid approval fields.
+     * Inspect raw fields before describing them as valid history; do not
+     * change the store's existing routine/non-routine load boundary.
+     */
+    public function malformedApproval(Item $item, string $field): bool
+    {
+        if (!isset($this->approvalIntegrity[$item->id])) {
+            $raw = file_get_contents($this->store->itemPath($item->id));
+            if ($raw === false) {
+                throw new WorkflowException('Cannot read item approval metadata: '.$item->id);
+            }
+            $data = FrontMatter::parse($raw)['data'];
+            $this->approvalIntegrity[$item->id] = [
+                'approval' => RoutineAssessment::malformedRawApprovals(['approval' => $data['approval'] ?? null]),
+                'design_approval' => RoutineAssessment::malformedRawApprovals(['design_approval' => $data['design_approval'] ?? null]),
+            ];
+        }
+        return $this->approvalIntegrity[$item->id][$field];
+    }
+
+    private function approvalBlockReason(Item $item, bool $todo): ?string
+    {
+        if ($item->hasStaleApproval()) {
+            return 'stale approval';
+        }
+        if (in_array($item->kind, [Kind::Task, Kind::Subtask], true) && $item->hasStaleDesignApproval()) {
+            return 'stale design approval';
+        }
+        $assessment = RoutineAssessment::evaluate($item);
+        $direct = RoutineAssessment::directProvenance($item);
+        $directCase = $direct !== null && $assessment['status'] === 'malformed' && $assessment['reason'] === $direct;
+        if ($assessment['status'] === 'malformed' && !$directCase) {
+            return 'malformed routine assessment: '.$assessment['reason'];
+        }
+        $candidate = $assessment['status'] === 'current';
+        $needsStandard = $todo || $assessment['status'] === 'stale' || $directCase;
+        if (!$needsStandard || $candidate) {
+            return null;
+        }
+        $missingScope = $item->approval === null;
+        $missingDesign = in_array($item->kind, [Kind::Task, Kind::Subtask], true) && $item->designApproval === null;
+        if ($assessment['status'] === 'stale' && ($missingScope || $missingDesign)) {
+            return 'stale routine assessment: '.$assessment['reason'];
+        }
+        if ($missingScope) {
+            return 'not approved';
+        }
+        return $missingDesign ? 'design not approved' : null;
     }
 
     /**
@@ -150,7 +296,7 @@ final class ProjectView
             }
             $overlaps = array_values(array_unique($overlaps));
             sort($overlaps, SORT_NATURAL);
-            $rows[] = ['item' => $item, 'overlaps' => $overlaps, 'warnings' => $this->parentDesignWarnings($item, $items)];
+            $rows[] = ['item' => $item, 'overlaps' => $overlaps, 'warnings' => array_merge($this->parentDesignWarnings($item, $items), $this->historyWarnings($item))];
         }
 
         usort($rows, static fn (array $a, array $b): int => $a['item']->id <=> $b['item']->id);

@@ -8,10 +8,14 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Workflow\Domain\Item;
 use Workflow\Support\ChangeDetector;
 
 final class ChangeCommand extends BaseCommand
 {
+    private const CAVEAT = 'Literal categories do not determine authorization, actual scope reduction, or applicable external or run gates. If approval is required, optional full or delta approval remains available subject to its rules.';
+    private const UNAVAILABLE = 'Comparison unavailable: approval or a comparable snapshot is missing or inconsistent. A matching reconstructed hash cannot prove complete history. If approval is required, obtain applicable review; delta remains technically available for missing snapshots, not permission to bypass required review.';
+
     public function __construct()
     {
         parent::__construct('change');
@@ -38,6 +42,11 @@ final class ChangeCommand extends BaseCommand
 
         $detector = new ChangeDetector();
         $changes = $detector->detect($item, $item->lastApprovedScope);
+        $comparable = $this->hasComparableSnapshot($item);
+        $changed = $changes['material'] !== [] || $changes['non_material'] !== [];
+        $uncertain = !$comparable || (!$changed && $item->hasStaleApproval());
+        $summary = $uncertain ? self::UNAVAILABLE : ($changed ? 'Literal differences detected; inspect changes and applicable requirements.' : 'No literal differences detected; this is not approval or permission.');
+        $recommendation = $uncertain ? 'comparison-unavailable' : ($changed ? 'inspect-changes' : 'no-literal-changes');
 
         if ($input->getOption('json')) {
             $this->writeJson($output, [
@@ -46,21 +55,25 @@ final class ChangeCommand extends BaseCommand
                 'has_material' => $changes['has_material'],
                 'material' => $changes['material'],
                 'non_material' => $changes['non_material'],
-                'summary' => $changes['summary'],
-                'recommendation' => $changes['has_material'] ? 'full-approval' : ($changes['non_material'] !== [] ? 'delta-approval' : 'no-approval-needed'),
+                'summary' => $summary,
+                'recommendation' => $recommendation,
+                'comparison_available' => !$uncertain,
+                'caveat' => self::CAVEAT,
             ]);
 
             return self::SUCCESS;
         }
 
-        if ($item->approval === null) {
-            $output->writeln(sprintf('Item %s has no previous approval. Full approval required.', $id));
+        if ($uncertain) {
+            $output->writeln(sprintf('Item %s: %s', $id, self::UNAVAILABLE));
+            $output->writeln(self::CAVEAT);
 
             return self::SUCCESS;
         }
 
-        if ($changes['material'] === [] && $changes['non_material'] === []) {
-            $output->writeln(sprintf('No changes detected for %s since last approval.', $id));
+        if (!$changed) {
+            $output->writeln(sprintf('No literal differences detected for %s; this is not approval or permission.', $id));
+            $output->writeln(self::CAVEAT);
 
             return self::SUCCESS;
         }
@@ -69,7 +82,7 @@ final class ChangeCommand extends BaseCommand
         $output->writeln('');
 
         if ($changes['material'] !== []) {
-            $output->writeln('<comment>Material changes (require full re-approval):</comment>');
+            $output->writeln('<comment>Material literal changes:</comment>');
             foreach ($changes['material'] as $change) {
                 $output->writeln('  • '.$change);
             }
@@ -77,19 +90,37 @@ final class ChangeCommand extends BaseCommand
         }
 
         if ($changes['non_material'] !== []) {
-            $output->writeln('<info>Non-material changes (delta approval sufficient):</info>');
+            $output->writeln('<info>Non-material literal changes:</info>');
             foreach ($changes['non_material'] as $change) {
                 $output->writeln('  • '.$change);
             }
             $output->writeln('');
         }
 
-        if ($changes['has_material']) {
-            $output->writeln(sprintf('Recommendation: Run "workflow approve %s" for full re-approval.', $id));
-        } else {
-            $output->writeln(sprintf('Recommendation: Run "workflow approve %s --delta" for delta approval.', $id));
-        }
+        $output->writeln(self::CAVEAT);
+        $output->writeln('Recommendation: inspect-changes.');
 
         return self::SUCCESS;
+    }
+
+    private function hasComparableSnapshot(Item $item): bool
+    {
+        if ($item->approval === null || $item->lastApprovedScope === null) {
+            return false;
+        }
+
+        // The snapshot predates kind tracking and does not hash ownership.
+        // A mismatch proves uncertainty; a match cannot prove complete history.
+        $snapshot = $item->lastApprovedScope;
+        $previous = clone $item;
+        $previous->outcome = $snapshot['outcome'];
+        $previous->scopeIn = $snapshot['scope_in'];
+        $previous->scopeOut = $snapshot['scope_out'];
+        $previous->acceptance = $snapshot['acceptance'];
+        $previous->dependsOn = $snapshot['depends_on'];
+        $previous->title = $snapshot['title'];
+        $previous->parent = $snapshot['parent'];
+
+        return hash_equals($item->approval->hash, $previous->scopeHash());
     }
 }

@@ -231,6 +231,88 @@ final class Item
         return hash('sha256', implode("\n\n", $content));
     }
 
+    /**
+     * Raw Design spans use the same heading grammar as designHash. Eligibility
+     * is deliberately conservative; this is not a Markdown renderer.
+     *
+     * @return array{body: string, sections: list<string>, start: ?int, content_start: ?int, end: ?int, eligible: bool, present: bool}
+     */
+    public static function designLayout(string $body): array
+    {
+        $body = str_replace("\r\n", "\n", $body);
+        $masked = preg_replace_callback('/<!--(?:.*?-->|.*\z)/s', static function (array $match): string {
+            return preg_replace('/[^\n]/', ' ', $match[0]);
+        }, $body);
+        preg_match_all('/^##[ \t]+(Plan|Design|Decisions|Progress)[ \t]*$/m', $body, $headings, PREG_OFFSET_CAPTURE);
+
+        $fenced = [];
+        $fenceDelimiters = [];
+        $fence = null;
+        $offset = 0;
+        foreach (explode("\n", $masked) as $line) {
+            $fenced[$offset] = $fence !== null;
+            if (preg_match('/^ {0,3}(`{3,}|~{3,})(.*)$/', $line, $match)) {
+                $marker = $match[1];
+                if ($fence === null) {
+                    $fence = $marker;
+                    $fenceDelimiters[$offset] = true;
+                } elseif ($marker[0] === $fence[0] && strlen($marker) >= strlen($fence) && trim($match[2]) === '') {
+                    $fence = null;
+                    $fenceDelimiters[$offset] = true;
+                }
+            }
+            $offset += strlen($line) + 1;
+        }
+
+        $sections = [];
+        $start = $contentStart = $end = null;
+        $eligible = false;
+        foreach ($headings[0] as $i => [$heading, $position]) {
+            if ($headings[1][$i][0] !== 'Design') {
+                continue;
+            }
+            $from = $position + strlen($heading);
+            $to = $headings[0][$i + 1][1] ?? strlen($body);
+            $sections[] = trim(substr($body, $from, $to - $from));
+            if ($start === null) {
+                $start = $position;
+                $contentStart = $from;
+                $end = $to;
+                $eligible = substr($masked, $position, strlen($heading)) === $heading && !($fenced[$position] ?? false);
+            }
+        }
+        $visible = $contentStart === null ? '' : substr($masked, $contentStart, $end - $contentStart);
+        $substantive = false;
+        $position = $contentStart ?? 0;
+        foreach (explode("\n", $visible) as $line) {
+            if (!($fenceDelimiters[$position] ?? false)
+                && !preg_match('/^[ \t]*(?:`{3,}|~{3,})[ \t]*$/', $line)
+                && (($fenced[$position] ?? false) || !preg_match('/^[ \t]*#{1,6}(?:[ \t]+.*)?[ \t]*$/', $line))
+                && trim($line) !== '') {
+                $substantive = true;
+                break;
+            }
+            $position += strlen($line) + 1;
+        }
+
+        return [
+            'body' => $body, 'sections' => $sections, 'start' => $start,
+            'content_start' => $contentStart, 'end' => $end,
+            'eligible' => $eligible, 'present' => $eligible && $substantive,
+        ];
+    }
+
+    /** @return list<string> */
+    public function designSections(): array
+    {
+        return self::designLayout($this->body)['sections'];
+    }
+
+    public function hasPresentDesign(): bool
+    {
+        return self::designLayout($this->body)['present'];
+    }
+
     public function isDesignApproved(): bool
     {
         return $this->designApproval !== null && hash_equals($this->designApproval->hash, $this->designHash());

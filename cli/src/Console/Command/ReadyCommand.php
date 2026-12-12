@@ -8,6 +8,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Workflow\Support\Text;
+use Workflow\Read\ProjectView;
 
 final class ReadyCommand extends BaseCommand
 {
@@ -19,7 +20,7 @@ final class ReadyCommand extends BaseCommand
 
     protected function configure(): void
     {
-        $this->setDescription('List items that can start now, with dependency and ownership facts.')
+        $this->setDescription('List todo items meeting current coordination readiness checks; not implementation or permission approval.')
             ->addOption('all', null, InputOption::VALUE_NONE, 'Show every ready item instead of the first 20.')
             ->addOption('json', null, InputOption::VALUE_NONE, 'Emit JSON.');
     }
@@ -39,7 +40,8 @@ final class ReadyCommand extends BaseCommand
                 'owns' => $row['item']->owns,
                 'overlaps' => $row['overlaps'],
                 'warnings' => $row['warnings'],
-            ], $rows));
+                'routine_assessment' => $view->routineLabel($row['item']),
+            ] + ProjectView::designAdvisory($row['item']), $rows));
 
             return self::SUCCESS;
         }
@@ -61,7 +63,13 @@ final class ReadyCommand extends BaseCommand
             if ($row['overlaps'] !== []) {
                 $suffix .= '  overlap:'.implode(',', $row['overlaps']);
             }
+            $suffix .= '  routine_assessment: '.$view->routineLabel($item);
             $output->writeln(sprintf('%-7s %s  %s', $item->id, Text::truncate($item->title, 60), $suffix));
+            $advisory = ProjectView::designAdvisory($item);
+            $output->writeln('  design_presence: '.$advisory['design_presence'], OutputInterface::OUTPUT_RAW);
+            if ($advisory['implementation_start_warning'] !== null) {
+                $output->writeln('  warning: '.$advisory['implementation_start_warning'], OutputInterface::OUTPUT_RAW);
+            }
             foreach ($row['warnings'] as $warning) {
                 $output->writeln('<comment>warning: '.$item->id.' '.$warning.'</comment>');
             }

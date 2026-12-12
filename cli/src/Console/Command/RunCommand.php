@@ -53,13 +53,14 @@ final class RunCommand extends BaseCommand
         $now = gmdate('Y-m-d\TH:i:s\Z');
         if ($op === 'create') {
             $max = $input->getOption('max-roots');
-            if (!$input->getOption('authorize-autonomous') || !is_string($max) || !preg_match('/\A[1-9][0-9]*\z/', $max) || strlen($max) > 3 || (int) $max > 256) throw new WorkflowException('Explicit authorization and canonical --max-roots (1–256) are required.');
+            if (!$input->getOption('authorize-autonomous')) throw new WorkflowException('Explicit autonomous authorization is required.');
+            if ($max !== null && (!is_string($max) || !preg_match('/\A[1-9][0-9]*\z/', $max) || strlen($max) > 3 || (int) $max > 256)) throw new WorkflowException('Supplied --max-roots must be a canonical integer from 1–256.');
             $id = 'R-'.bin2hex(random_bytes(16));
             $run = Run::fromArray([
-                'version' => 1, 'id' => $id, 'autonomous' => true,
+                'version' => 2, 'id' => $id, 'autonomous' => true,
                 'goal' => $input->getOption('goal'), 'success_criteria' => $input->getOption('criterion'),
                 'permissions' => ['actions' => $input->getOption('action'), 'roots' => $input->getOption('root')],
-                'limits' => ['expires_at' => $input->getOption('expires-at'), 'max_roots' => (int) $max],
+                'limits' => ['expires_at' => $input->getOption('expires-at'), 'max_roots' => $max === null ? null : (int) $max],
                 'status' => 'active', 'status_reason' => null, 'recovery' => null, 'created_at' => $now, 'updated_at' => $now,
             ]);
             $store->create($run);
