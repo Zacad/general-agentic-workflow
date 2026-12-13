@@ -160,16 +160,15 @@ final class BriefPacketTest extends WorkflowTestCase
                     'decision' => self::DECISION,
                 ];
             }
-            $expected['routine_assessment'] = 'absent; malformed approval metadata; inspect the record and applicable restrictions.';
+            $expected['routine_assessment'] = 'absent; malformed approval metadata; inspect the record.';
             $expected['plan_advisory'] = null;
             $expected['epic_design_advisory'] = null;
             if ($role === 'worker') {
-                $expected['coordination_notice'] = 'Packet access is not permission; honor applicable user, host, external and run restrictions.';
+                $expected['coordination_notice'] = 'Coordinate the assignment and check its outcome.';
                 $expected['active_overlaps'] = [];
                 $expected['ownership_notice'] = 'Check actual writers, including dependency-ordered work; overlap warnings are not locks.';
                 $expected['history_warnings'] = [
-                    'malformed scope approval metadata; inspect the record and applicable restrictions.',
-                    'no Design approval recorded; check applicable authority and gates.',
+                    'malformed scope approval metadata.',
                 ];
             }
             self::assertSame($expected, $packet);
@@ -369,7 +368,7 @@ final class BriefPacketTest extends WorkflowTestCase
         [$exit, $text] = $this->refused('worker', false);
         self::assertSame(0, $exit, $text);
         self::assertStringContainsString('design_approval: none', $text);
-        self::assertStringContainsString('Packet access is not permission', $text);
+        self::assertStringContainsString('Coordinate the assignment', $text);
 
         [$exit, $json] = $this->refused('worker', true);
         self::assertSame(0, $exit, $json);
@@ -377,7 +376,7 @@ final class BriefPacketTest extends WorkflowTestCase
         self::assertSame('none', $packet['design_approval']);
         self::assertSame('Required design.', $packet['design']);
         self::assertSame(['Required design.'], $packet['design_sections']);
-        self::assertStringContainsString('Packet access is not permission', $packet['coordination_notice']);
+        self::assertStringContainsString('Coordinate the assignment', $packet['coordination_notice']);
 
         foreach (['orchestrator', 'explorer', 'verifier'] as $role) {
             // Other roles keep their packet; brief() asserts the zero exit.

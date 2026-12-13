@@ -299,7 +299,7 @@ final class ItemStore
             }
             if (!in_array($item->status, [Status::Draft, Status::Todo, Status::InProgress], true)
                 || $item->hasStaleApproval() || $item->hasStaleDesignApproval()) {
-                throw new WorkflowException('Routine reassessment requires open non-review work without stale approvals; existing gates remain in force.');
+                throw new WorkflowException('Routine reassessment requires open non-review work without stale approvals.');
             }
             $before = clone $item;
             $entry = RoutineAssessment::newEntry($item);
@@ -332,7 +332,7 @@ final class ItemStore
     {
         return $this->authorizedItemMutation($id, $runId, 'scope-approve', function (Item $item) use ($id, $runId, $delta): array {
             if ($item->status === Status::Done) {
-                throw new WorkflowException($id.': completed work is historical; create an approved follow-up item.');
+                throw new WorkflowException($id.': completed work is historical; create a follow-up item.');
             }
             if ($delta && (new ChangeDetector())->detect($item, $item->lastApprovedScope)['has_material']) {
                 throw new WorkflowException('Cannot use --delta: material changes detected.');
@@ -391,7 +391,7 @@ final class ItemStore
     {
         return $this->authorizedItemMutation($id, $runId, 'decide', static function (Item $item) use ($runId, $text): array {
             if ($item->status === Status::Done) {
-                throw new WorkflowException('Completed work is historical; create an approved follow-up item.');
+                throw new WorkflowException('Completed work is historical; create a follow-up item.');
             }
             $event = AutomatedEvent::create('decide', $runId, $text);
             $item->automatedEvents ??= [];
@@ -898,7 +898,7 @@ final class ItemStore
             $assessment = RoutineAssessment::evaluate($item, $parsed['data']);
             if ($assessment['status'] !== 'current' || !in_array($item->status, [Status::Draft, Status::Todo, Status::InProgress], true)
                 || $item->hasStaleApproval() || $item->hasStaleDesignApproval()) {
-                throw new WorkflowException('Self-check closure refused: '.$assessment['reason'].' Existing approval, review and independent gates remain in force.');
+                throw new WorkflowException('Self-check closure refused: '.$assessment['reason']);
             }
             if ($structured === null) {
                 RoutineAssessment::hashValue($checkedSha256);
@@ -1236,12 +1236,12 @@ final class ItemStore
                 if ($oldApproval !== null && ($oldApproval->provenance !== null || $oldApproval->by === 'automated')
                     && $oldApproval->toArray() !== $newApproval?->toArray()
                     && !($approvalIntent === $action && $newApproval?->provenance !== null)) {
-                    throw new WorkflowException('Direct automated approval provenance cannot be removed or replaced by an ordinary write; applicable run gates remain in force.');
+                    throw new WorkflowException('Direct automated approval provenance cannot be removed or replaced by an ordinary write.');
                 }
             }
         }
         if ($before?->status === Status::Done && isset($before->extra['routine_current_self_check']) && $receipt !== null) {
-            throw new WorkflowException('Completed self-check evidence is historical; create an approved follow-up item.');
+            throw new WorkflowException('Completed self-check evidence is historical; create a follow-up item.');
         }
         if ($before?->status !== Status::Done && $item->status === Status::Done
             && !$completionIntent && !$selfCheckClose) {

@@ -20,7 +20,7 @@ final class ReadyCommand extends BaseCommand
 
     protected function configure(): void
     {
-        $this->setDescription('List todo items meeting current coordination readiness checks; not implementation or permission approval.')
+        $this->setDescription('List todo items meeting coordination readiness checks.')
             ->addOption('all', null, InputOption::VALUE_NONE, 'Show every ready item instead of the first 20.')
             ->addOption('json', null, InputOption::VALUE_NONE, 'Emit JSON.');
     }

@@ -846,7 +846,7 @@ final class LifecycleCommandTest extends WorkflowTestCase
         self::assertSame($before, $this->tree());
         [$exit, $output] = $this->runProcess(['set', $id, '--reassess']);
         self::assertSame(0, $exit, $output);
-        self::assertStringContainsString('not approval or permission', $output);
+        self::assertStringContainsString('Routine reassessment recorded', $output);
         self::assertCount(2, $this->store->load($id)->extra['routine_assessments']);
         $actual = file_get_contents($this->root.'/sample.txt');
         self::assertSame('', $actual);

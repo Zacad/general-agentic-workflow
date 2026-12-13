@@ -125,7 +125,7 @@ final class CommandTest extends WorkflowTestCase
         [$exit, $output] = $this->runCli(['command' => 'brief', 'id' => $task]);
         self::assertSame(0, $exit);
         self::assertStringContainsString('STALE (recorded approval does not cover current scope)', $output);
-        self::assertStringContainsString('Packet access is not permission', $output);
+        self::assertStringContainsString('Coordinate the assignment', $output);
         [$exit, $output] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => 'orchestrator']);
         self::assertSame(0, $exit);
         self::assertStringContainsString('STALE', $output);
@@ -223,13 +223,13 @@ final class CommandTest extends WorkflowTestCase
         [$exit, $output] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => 'worker']);
         self::assertSame(0, $exit, $output);
         self::assertStringContainsString('design_approval: none', $output);
-        self::assertStringContainsString('Packet access is not permission', $output);
+        self::assertStringContainsString('Coordinate the assignment', $output);
 
         [$exit, $json] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => 'worker', '--json' => true]);
         self::assertSame(0, $exit, $json);
         $packet = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         self::assertSame('none', $packet['design_approval']);
-        self::assertStringContainsString('Packet access is not permission', $packet['coordination_notice']);
+        self::assertStringContainsString('Coordinate the assignment', $packet['coordination_notice']);
 
         foreach (['orchestrator', 'explorer', 'verifier'] as $role) {
             [$exit] = $this->runCli(['command' => 'brief', 'id' => $task, '--for' => $role]);
@@ -517,7 +517,7 @@ final class CommandTest extends WorkflowTestCase
         self::assertSame(0, $exit, $output);
         $packet = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
         self::assertSame([$epic.' (todo)'], $packet['dependencies']);
-        self::assertStringContainsString('Packet access is not permission', $packet['coordination_notice']);
+        self::assertStringContainsString('Coordinate the assignment', $packet['coordination_notice']);
 
         [$exit, $output] = $this->runCli(['command' => 'deps', '--graph' => true]);
         self::assertSame(0, $exit);
@@ -1114,7 +1114,7 @@ final class CommandTest extends WorkflowTestCase
         ]);
         self::assertSame(0, $exit, $text);
         self::assertStringContainsString('workflow close '.$id, $text);
-        self::assertStringContainsString('applicable review, acceptance, run and external gates', $text);
+        self::assertStringContainsString('it does not close the item', $text);
         self::assertStringNotContainsString('workflow set '.$id.' status=review', $text);
 
         [$exit, $json] = $this->runCli([

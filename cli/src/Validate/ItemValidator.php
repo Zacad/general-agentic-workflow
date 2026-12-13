@@ -41,7 +41,6 @@ final class ItemValidator
         $records = [];
         $routineStatuses = [];
         $malformedApprovals = [];
-        $malformedCompletionApprovals = [];
         $rawProof = [];
         $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         foreach ($this->store->ids() as $directoryId) {
@@ -75,34 +74,31 @@ final class ItemValidator
             }
 
             $routine = RoutineAssessment::evaluate($item, $parsed['data']);
-            $malformedCompletionApprovals[$item->id] = ItemStore::malformedCompletionApprovals(
-                ['approval' => $parsed['data']['approval'] ?? null], $item,
-            );
             $rawProof[$item->id] = [
                 'classification' => ItemLifecycle::classifyRawVerification($typed, $now),
                 'malformed_receipt' => ItemLifecycle::malformedRawReceipt($typed),
             ];
             $routineStatuses[$item->id] = $routine['status'];
             $malformedApprovals[$item->id] = [
-                'approval' => RoutineAssessment::malformedRawApprovals(['approval' => $parsed['data']['approval'] ?? null]),
-                'design_approval' => RoutineAssessment::malformedRawApprovals(['design_approval' => $parsed['data']['design_approval'] ?? null]),
+                'approval' => ItemStore::malformedCompletionApprovals(['approval' => $parsed['data']['approval'] ?? null], $item),
+                'design_approval' => ItemStore::malformedCompletionApprovals(['design_approval' => $parsed['data']['design_approval'] ?? null], $item),
             ];
             if ($routine['status'] === 'absent' && RoutineAssessment::malformedRawApprovals($parsed['data'])) {
                 // Legacy non-routine reads historically tolerate these fields;
                 // distinguish corruption without introducing a new refusal.
-                $result->warning(sprintf('%s: malformed approval metadata; inspect the record and applicable restrictions.', $directoryId));
+                $result->warning(sprintf('%s: malformed approval metadata; inspect the record.', $directoryId));
             }
             if ($routine['status'] === 'malformed') {
                 $direct = RoutineAssessment::directProvenance($item);
                 $rawDirect = RoutineAssessment::directProvenance($item, $parsed['data']);
                 if (!RoutineAssessment::malformedRawApprovals($parsed['data'])
                     && $direct !== null && $routine['reason'] === $rawDirect) {
-                    $result->warning(sprintf('%s: direct automated history recorded; the existing routine self-check closure route does not accept direct automated provenance; check any applicable run and restrictions.', $directoryId));
+                    $result->warning(sprintf('%s: direct automated history recorded; the existing routine self-check closure route does not accept direct automated provenance.', $directoryId));
                 } else {
                     $result->error(sprintf('%s: malformed routine assessment: %s', $directoryId, $routine['reason']));
                 }
             } elseif ($routine['status'] === 'stale' && $item->status->isOpen()) {
-                $result->warning(sprintf('%s: routine assessment is stale; reassess only after examining applicable gates.', $directoryId));
+                $result->warning(sprintf('%s: routine assessment is stale; reassessment is available.', $directoryId));
             }
 
             $items[$item->id] = $item;
@@ -112,8 +108,8 @@ final class ItemValidator
         $structure = (new StructureValidator())->validate($records);
         $result->errors = array_merge($result->errors, $structure->errors);
         $result->warnings = array_merge($result->warnings, $structure->warnings);
-        $this->validateApprovals($items, $result, $routineStatuses, $malformedApprovals, $malformedCompletionApprovals, $rawProof);
-        $this->validateDesignApprovals($items, $result, $routineStatuses, $malformedApprovals);
+        $this->validateApprovals($items, $result, $routineStatuses, $malformedApprovals, $rawProof);
+        $this->validateDesignApprovals($items, $result, $malformedApprovals);
         foreach ($items as $item) {
             foreach ($item->automatedEvents ?? [] as $event) {
                 try {
@@ -165,37 +161,19 @@ final class ItemValidator
     /**
      * @param array<string, Item> $items
      */
-    private function validateApprovals(array $items, ValidationResult $result, array $routineStatuses, array $malformedApprovals, array $malformedCompletionApprovals, array $rawProof): void
+    private function validateApprovals(array $items, ValidationResult $result, array $routineStatuses, array $malformedApprovals, array $rawProof): void
     {
         foreach ($items as $item) {
             $openTask = $item->status->isOpen() && in_array($item->kind, [Kind::Task, Kind::Subtask], true);
-            $doneTask = $item->status->value === 'done' && in_array($item->kind, [Kind::Task, Kind::Subtask], true)
-                && !$malformedCompletionApprovals[$item->id];
             $routineCandidate = ($routineStatuses[$item->id] ?? 'absent') === 'current';
             $selfCheckedDone = $routineCandidate && $item->status->value === 'done'
                 && isset($item->extra['routine_current_self_check']);
-            $routineEligible = $routineCandidate && ($item->status->value !== 'done' || $selfCheckedDone);
-            if ($openTask && $malformedApprovals[$item->id]['approval']) {
-                // Open tasks report the malformed record above without calling it stale.
-                // Preserve the existing terminal and epic checks below.
-            } elseif ($item->approval === null) {
-                if (!$routineEligible && ($item->status->value === 'in-progress' || $item->status->value === 'done')) {
-                    if ($openTask || $doneTask) {
-                        $result->warning(sprintf('%s: no scope approval recorded; check applicable authority and gates.', $item->id));
-                    } else {
-                        $result->error(sprintf('%s: %s without approval.', $item->id, $item->status->value));
-                    }
-                } elseif (!$routineEligible && $item->status->value === 'todo') {
-                    $result->warning($openTask
-                        ? sprintf('%s: no scope approval recorded; check applicable authority and gates.', $item->id)
-                        : sprintf('%s: not approved yet.', $item->id));
+            if ($malformedApprovals[$item->id]['approval']) {
+                if (!$openTask && ($item->approval === null || $item->hasStaleApproval())) {
+                    $result->error(sprintf('%s: malformed scope approval metadata.', $item->id));
                 }
-            } elseif ($item->hasStaleApproval()) {
-                if ($openTask || $doneTask) {
-                    $result->warning(sprintf('%s: recorded approval is stale (scope changed); check applicable authority and gates.', $item->id));
-                } else {
-                    $result->error(sprintf('%s: approval is stale (scope changed); run "workflow approve %s".', $item->id, $item->id));
-                }
+            } elseif ($item->approval !== null && $item->hasStaleApproval()) {
+                $result->warning(sprintf('%s: recorded approval is stale (scope changed).', $item->id));
             }
 
             if ($item->approval !== null && $item->status->isOpen()
@@ -257,7 +235,7 @@ final class ItemValidator
      *
      * @param array<string, Item> $items
      */
-    private function validateDesignApprovals(array $items, ValidationResult $result, array $routineStatuses, array $malformedApprovals): void
+    private function validateDesignApprovals(array $items, ValidationResult $result, array $malformedApprovals): void
     {
         foreach ($items as $item) {
             $this->validateApprovalRun($item->id, $item->designApproval, $result);
@@ -265,24 +243,12 @@ final class ItemValidator
                 continue;
             }
 
-            if ($item->status->isOpen() && $malformedApprovals[$item->id]['design_approval']) {
-                // Open tasks report the malformed record above without calling it stale.
-                // Cancelled tasks retain their existing stale-approval error.
-            } elseif ($item->designApproval === null) {
-                if (($routineStatuses[$item->id] ?? 'absent') === 'current') {
-                    continue;
+            if ($malformedApprovals[$item->id]['design_approval']) {
+                if (!$item->status->isOpen() && $item->designApproval !== null && $item->hasStaleDesignApproval()) {
+                    $result->error(sprintf('%s: malformed Design approval metadata.', $item->id));
                 }
-                if ($item->status->value === 'in-progress') {
-                    $result->warning(sprintf('%s: no Design approval recorded; check applicable authority and gates.', $item->id));
-                } elseif ($item->status->value === 'todo') {
-                    $result->warning(sprintf('%s: no Design approval recorded; check applicable authority and gates.', $item->id));
-                }
-            } elseif ($item->hasStaleDesignApproval()) {
-                if ($item->status->isOpen()) {
-                    $result->warning(sprintf('%s: recorded Design approval is stale (Design changed); check applicable authority and gates.', $item->id));
-                } else {
-                    $result->error(sprintf('%s: design approval is stale (design changed); run "workflow design %s --approve".', $item->id, $item->id));
-                }
+            } elseif ($item->designApproval !== null && $item->hasStaleDesignApproval()) {
+                $result->warning(sprintf('%s: recorded Design approval is stale (Design changed).', $item->id));
             }
 
             if ($item->designApproval !== null && $item->status->isOpen()
@@ -437,7 +403,7 @@ final class ItemValidator
 
         $documents = new ProjectDocuments($this->store->root());
         foreach ([
-            'PRD.md' => "before the first epic's scope approval",
+            'PRD.md' => 'when framing the first epic',
             'Architecture.md' => 'at epic design',
         ] as $document => $moment) {
             if ($documents->state($document) === 'template') {

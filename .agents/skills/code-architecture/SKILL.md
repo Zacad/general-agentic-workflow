@@ -8,8 +8,8 @@ description: Choose a software design and testing strategy from traced requireme
 Two routes: **route 1 — architecture design** for a new product before code
 exists, and **route 2 — task solution design** for a bounded change to
 existing code. Record an adequate Design before actual implementation of a
-defined task. Use separate authors, review or approval when an applicable rule
-or binding condition requires them; clear untracked work may proceed directly.
+defined task. Separate authors, review and approval are optional; clear
+untracked work may proceed directly.
 
 **Inputs:** traced requirements and scenarios, existing code and tests,
 constraints, and the artifact path for the comparison.
@@ -17,8 +17,7 @@ constraints, and the artifact path for the comparison.
 ## Procedure
 
 1. Trace each requirement and quality driver to its source and current
-   agreement. Distinguish sourced binding boundaries, an authorized delegated
-   methods/effects envelope and non-gating soft estimates. Name the three most
+   agreement. Distinguish requirements from estimates. Name the three most
    important characteristics and why.
 2. **Route 1 — new product:** compare complete viable shapes — client, state,
    storage, API, identity, hosting, runtime, build, recovery — for the same
@@ -36,12 +35,9 @@ constraints, and the artifact path for the comparison.
    cost, feedback speed, determinism and prerequisites.
 6. Recommend one approach, state its limits, and name the signal that would
    reverse the choice.
-7. **When separate design review and approval are required:** for an item use
-   route 2; a design worker, not the orchestrator, authors and returns the
-   artifact without self-approval. Follow root AGENTS' Design and the worker role.
+7. When a separate design review is useful, have another instance check the
+   proposed solution and its trade-offs.
 
 ## Output
 
-A concise comparison artifact with a recommendation, approved before implementation
-when the applicable root AGENTS branch requires it. Do not provision services, change
-hosting or commit to paid resources from a draft.
+A concise comparison artifact with a recommendation, checks and limitations.

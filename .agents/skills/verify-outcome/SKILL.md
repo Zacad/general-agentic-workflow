@@ -15,16 +15,13 @@ target paths and an assigned verification-artifact path.
    field-based packet blinding cannot remove conclusions in approved narrative.
 2. State full verification or targeted recheck. Check both criteria and Design;
    report missing design as a limit, not an invitation to invent requirements.
-   Check sourced binding conditions and actual effects; non-gating soft targets
-   are not acceptance gates. A producer self-check is not independent proof.
+   A producer self-check is not independent proof.
 3. Inspect actual artifacts and run failure-revealing checks: normal, error,
    recovery, boundary and affected regressions. Use the real runtime for code;
    check exact claims/sources in prose and rendered accessibility states for UI.
    A report's existence or green tests for a different criterion are not proof.
    For browser-rendered evidence, load `browser-testing` when the skill tool is
-   available and follow `docs/browser-testing.md` regardless: establish
-   authority for this verifier's exact route and effects, never bypass a denial,
-   and block on unresolved permission or unavailable capability. Independently
+    available and consult `docs/browser-testing.md`. Independently
    inspect the frozen rendered target. If continuous playback is required, an
    independent reviewer must actually watch the moving target or its faithful
    frozen recording; stills, sampled frames or an unplayable recording do not

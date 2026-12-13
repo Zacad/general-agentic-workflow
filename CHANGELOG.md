@@ -5,6 +5,18 @@ User-facing changes to the workflow kit. Versions match the CLI
 
 ## Unreleased
 
+## 6.1.0
+
+- Simplified the active workflow around a closed approval catalog and the
+  Design-before-implementation gate. Ordinary research, downloads, edits and
+  tests do not acquire extra approval steps from workflow-generated estimates.
+- Scope and Design approval records remain optional capabilities; readiness no
+  longer blocks epics solely for missing or stale approvals. A participating
+  implementation-start marker still requires a recorded Design for tasks.
+- Existing project records and custom instructions are not automatically
+  migrated. Review mixed-version installations: older roles, skills and CLI
+  clients can retain earlier guidance or behavior.
+
 ## 6.0.0
 
 - **Design-first work.** Defined tasks require a recorded Design before

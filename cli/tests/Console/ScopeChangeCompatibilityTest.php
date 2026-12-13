@@ -191,8 +191,8 @@ final class ScopeChangeCompatibilityTest extends WorkflowTestCase
             self::assertStringContainsString($reason, $text);
             self::assertContains($reason, $json[$category]);
             self::assertSame($recommendation, $json['recommendation']);
-            self::assertStringContainsString('authorization', $text);
-            self::assertStringContainsString('scope reduction', $json['caveat']);
+            self::assertStringContainsString('Literal categories describe record changes', $text);
+            self::assertStringContainsString('not their meaning', $json['caveat']);
         }
         $store->mutate('T-001', static function (Item $item): void {
             $item->scopeIn = ['a', 'b'];
@@ -256,7 +256,7 @@ final class ScopeChangeCompatibilityTest extends WorkflowTestCase
             $store->mutate('T-001', static function (Item $item): void { $item->lastApprovedScope = null; });
             [$text, $json] = $this->change();
             self::assertStringContainsString('Comparison unavailable', $text);
-            self::assertStringContainsString('not permission to bypass required review', $json['summary']);
+            self::assertStringContainsString('cannot prove complete history', $json['summary']);
             self::assertSame('comparison-unavailable', $json['recommendation']);
             $route = $automated ? ['--run' => self::RUN] : [];
             [$code, $output] = $this->command(['command' => 'approve', 'id' => 'T-001', '--delta' => true] + $route);

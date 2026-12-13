@@ -50,8 +50,7 @@ final class BriefCommand extends BaseCommand
                     str_starts_with($reason, 'stale routine assessment') => 'Check the request, effects and gates; if still routine, run "workflow set '.$item->id.' --reassess".',
                     str_starts_with($reason, 'malformed routine assessment') => 'Inspect and resolve the malformed routine metadata.',
                     str_starts_with($reason, 'waits on ') => 'Resolve the listed dependencies before dispatch.',
-                    str_contains($reason, 'design approval'), $reason === 'design not approved' => 'workflow design '.$item->id.' --approve',
-                    default => 'Follow the applicable scope approval process.',
+                    default => 'Inspect the item record.',
                 };
                 if ($input->getOption('json')) {
                     $this->writeJson($output, [
@@ -81,7 +80,7 @@ final class BriefCommand extends BaseCommand
             && in_array($item->phase->value, ['implement', 'verify'], true) && $packet['design'] === ''
             ? 'no epic Design recorded; assess whether a scope map is useful or required by applicable instructions.' : null;
         if ($role === 'worker') {
-            $packet['coordination_notice'] = 'Packet access is not permission; honor applicable user, host, external and run restrictions.';
+            $packet['coordination_notice'] = 'Coordinate the assignment and check its outcome.';
             $packet['active_overlaps'] = $view->overlapsWithActive($item, $items);
             $packet['ownership_notice'] = 'Check actual writers, including dependency-ordered work; overlap warnings are not locks.';
             $packet['history_warnings'] = $view->historyWarnings($item);

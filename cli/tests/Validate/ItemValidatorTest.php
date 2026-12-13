@@ -214,33 +214,16 @@ final class ItemValidatorTest extends WorkflowTestCase
 
     public static function approvalSeverityCases(): iterable
     {
-        $statusCases = [
-            'task' => [
-                'draft' => [0, 0, 0], 'todo' => [0, 0, 0], 'in-progress' => [0, 0, 0],
-                'review' => [0, 0, 0], 'done' => [0, 0, 0], 'cancelled' => [0, 1, 1],
-            ],
-            'subtask' => [
-                'draft' => [0, 0, 0], 'todo' => [0, 0, 0], 'in-progress' => [0, 0, 0],
-                'review' => [0, 0, 0], 'done' => [0, 0, 0], 'cancelled' => [0, 1, 1],
-            ],
-            'epic' => [
-                'draft' => [0, 1, 0], 'todo' => [0, 1, 0], 'in-progress' => [1, 1, 0],
-                'review' => [0, 1, 0], 'done' => [1, 1, 0], 'cancelled' => [0, 1, 0],
-            ],
-        ];
-        foreach ($statusCases as $kind => $statuses) {
-            foreach ($statuses as $status => [$missingScopeError, $staleScopeError, $staleDesignError]) {
+        foreach (['task', 'subtask', 'epic'] as $kind) {
+            foreach (['draft', 'todo', 'in-progress', 'review', 'done', 'cancelled'] as $status) {
                 foreach (['approval', 'design_approval'] as $field) {
                     foreach (['missing', 'scalar', 'malformed-map', 'malformed-current-hash', 'stale', 'current'] as $variant) {
-                        $expected = $field === 'approval'
-                            ? match ($variant) {
-                                'missing', 'scalar' => $missingScopeError,
-                                'malformed-map', 'stale' => $staleScopeError,
-                                default => 0,
-                            }
-                            : (in_array($variant, ['malformed-map', 'stale'], true) ? $staleDesignError : 0);
-                        if ($kind !== 'epic' && $status === 'done' && $field === 'approval'
-                            && in_array($variant, ['scalar', 'malformed-map'], true)) {
+                        $expected = 0;
+                        if ($field === 'approval' && in_array($variant, ['scalar', 'malformed-map'], true)
+                            && ($kind === 'epic' || in_array($status, ['done', 'cancelled'], true))) {
+                            $expected = 1;
+                        } elseif ($field === 'design_approval' && $kind !== 'epic' && $status === 'cancelled'
+                            && $variant === 'malformed-map') {
                             $expected = 1;
                         }
                         yield "$kind $status $field $variant" => [$kind, $status, $field, $variant, $expected];
@@ -307,8 +290,7 @@ final class ItemValidatorTest extends WorkflowTestCase
                 self::assertStringNotContainsString('direct automated history recorded', $text);
             }
             if ($expectedExit === 1) {
-                $expected = $field === 'design_approval' ? 'design approval is stale'
-                    : (in_array($variant, ['missing', 'scalar'], true) ? $status.' without approval' : 'approval is stale');
+                $expected = $field === 'design_approval' ? 'malformed Design approval metadata' : 'malformed scope approval metadata';
                 self::assertStringContainsString($expected, $json ? implode("\n", $decoded['errors']) : $text);
             }
             if ($variant === 'stale' && $kind !== 'epic' && (in_array($status, ['draft', 'todo', 'in-progress', 'review'], true)
@@ -319,7 +301,7 @@ final class ItemValidatorTest extends WorkflowTestCase
             if ($variant === 'missing' && $kind !== 'epic' && (in_array($status, ['todo', 'in-progress'], true)
                 || ($status === 'done' && $field === 'approval'))) {
                 $expected = $field === 'approval' ? 'no scope approval recorded' : 'no Design approval recorded';
-                self::assertStringContainsString($expected, $json ? implode("\n", $decoded['warnings']) : $text);
+                self::assertStringNotContainsString($expected, $json ? implode("\n", $decoded['warnings']) : $text);
             }
         }
         $output = new BufferedOutput();
@@ -503,7 +485,7 @@ final class ItemValidatorTest extends WorkflowTestCase
         $warnings = implode("\n", (new ItemValidator($this->store))->validate()->warnings);
         self::assertStringContainsString(
             '.workflow/PRD.md still contains template placeholders; record product truth there'
-            ." (fill moment: before the first epic's scope approval; epics: E-001).",
+            ." (fill moment: when framing the first epic; epics: E-001).",
             $warnings,
         );
         self::assertStringContainsString(
@@ -637,18 +619,18 @@ final class ItemValidatorTest extends WorkflowTestCase
         $item = $this->make('T-001', Kind::Task);
         $this->store->create($item);
 
-        // Todo without a design block: warning only.
+        // Todo without a design approval is not a warning.
         $result = (new ItemValidator($this->store))->validate();
         self::assertSame([], $result->errors);
-        self::assertStringContainsString('T-001: no Design approval recorded', implode("\n", $result->warnings));
+        self::assertStringNotContainsString('T-001: no Design approval recorded', implode("\n", $result->warnings));
 
-        // In-progress without a design block: warning.
+        // In-progress without a design approval is not a warning.
         $loaded = $this->store->load('T-001');
         $loaded->status = Status::InProgress;
         $this->store->save($loaded);
         $result = (new ItemValidator($this->store))->validate();
         self::assertSame([], $result->errors);
-        self::assertStringContainsString('T-001: no Design approval recorded', implode("\n", $result->warnings));
+        self::assertStringNotContainsString('T-001: no Design approval recorded', implode("\n", $result->warnings));
 
         // A current design approval with a quote silences both.
         $loaded = $this->store->load('T-001');

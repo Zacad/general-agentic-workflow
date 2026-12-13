@@ -100,7 +100,7 @@ final class E008UpgradeCompatibilityTest extends WorkflowTestCase
                 self::assertStringContainsString('Upgrade a customized existing project', file_get_contents($target.'/docs/install.md'));
                 self::assertStringContainsString("AGENTS.md", file_get_contents($target.'/.agents/roles/worker.md'));
                 self::assertSame(file_get_contents($kit.'/.agents/skills/install-workflow/SKILL.md'), file_get_contents($target.'/.agents/skills/install-workflow/SKILL.md'));
-                self::assertStringContainsString('Preserve stricter host rules', file_get_contents($target.'/.agents/skills/install-workflow/SKILL.md'));
+                self::assertStringContainsString('Keep host rules outside', file_get_contents($target.'/.agents/skills/install-workflow/SKILL.md'));
             }
         }
         $this->copyVendor($kit.'/cli/vendor', $target.'/cli/vendor');
@@ -176,7 +176,7 @@ final class E008UpgradeCompatibilityTest extends WorkflowTestCase
             self::assertSame('none', $packet['approval']);
             self::assertSame('none', $packet['design_approval']);
             self::assertSame('Fixture Design.', $packet['design']);
-            self::assertStringContainsString('Packet access is not permission', $packet['coordination_notice']);
+            self::assertStringContainsString('Coordinate the assignment', $packet['coordination_notice']);
             self::assertSame($before, file_get_contents($path));
             [$exit, $output] = $this->cli($installed, $target, ['set', $id, 'priority=3']);
             self::assertSame(0, $exit, $output);

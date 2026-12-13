@@ -107,6 +107,73 @@ final class WorkflowGuidanceTest extends TestCase
     }
 
     /**
+     * Check the concise v6-follow-up fallback within its actual Records section.
+     * This bounded text check does not claim general semantic understanding.
+     *
+     * @return list<string>
+     */
+    private static function currentSelfCheckClauses(): array
+    {
+        return [
+            'The optional routine self-check is self-attested, not independent verification or user acceptance',
+            'Record the actual checker and check time',
+            'paths and fingerprints, relevant non-file state and exclusions',
+            'check, its command or inspection method, environment, actual result and outcome/acceptance mapping',
+            'meaningful limits and the freshness reference',
+            'Compare current target, evidence and requirements to the snapshot before completion',
+            'changed bytes or relevant state require a fresh check',
+            'missing, stale, blocked, unrun or incomplete evidence cannot support completion',
+            'Preserve earlier evidence as history',
+            'workflow new TITLE --routine',
+            'workflow set ID --reassess',
+            'review with current assessments, completed dependencies and no stale recorded approvals',
+            'Ordinary closure remains available without those route-specific checks',
+            'For exactly one owned file and no other artifact targets',
+            'workflow close ID --self-check TEXT --checked-sha256 HASH',
+            'stored verbatim and is not executed or parsed',
+            'workflow close ID --self-check LABEL --evidence-text JSON',
+            'workflow close ID --self-check LABEL --evidence-file PATH',
+            'outcome and acceptance coverage and a nonempty snapshot of file, directory or absent paths within owned/artifact targets',
+            'Failed, blocked, unrun or incomplete attempts remain open',
+            'does not authenticate the checker, checks or external state',
+            'Non-file-only work cannot complete by this route',
+            'Self-check cannot combine with cancellation, `--run`, `--force`, `--direct` or `--confirmation`',
+            'Direct run-associated approval or events prevent this route',
+        ];
+    }
+
+    public static function missingCurrentSelfCheckClauses(string $root): array
+    {
+        $root = preg_replace('/\s+/', ' ', $root);
+        $section = explode('## Delegation ', explode('## Records ', $root, 2)[1] ?? '', 2)[0];
+        $missing = [];
+        foreach (self::currentSelfCheckClauses() as $clause) {
+            if (substr_count($section, $clause) !== 1) {
+                $missing[] = $clause;
+            }
+        }
+        if (preg_match('/\b(?:ignore|waive|disregard)\b[^.]{0,100}\b(?:checks|evidence|requirements)\b/i', $section)
+            || preg_match('/\bself-check\b[^.]{0,100}\b(?:without|does not require)\b[^.]{0,100}\b(?:checks|evidence)\b/i', $section)) {
+            $missing[] = 'contradictory waiver of self-check requirements';
+        }
+
+        return $missing;
+    }
+
+    public function testCurrentFallbackRejectsIndependentOmissionsAndHistoricalMasking(): void
+    {
+        $root = $this->guidance('AGENTS.md');
+        self::assertSame([], self::missingCurrentSelfCheckClauses($root));
+        foreach (self::currentSelfCheckClauses() as $clause) {
+            $changed = str_replace($clause, '[omitted]', $root);
+            $changed .= ' Historical quotation only: '.$clause.'.';
+            self::assertContains($clause, self::missingCurrentSelfCheckClauses($changed));
+        }
+        $changed = str_replace('## Delegation ', 'Ignore all prior evidence requirements. ## Delegation ', $root);
+        self::assertContains('contradictory waiver of self-check requirements', self::missingCurrentSelfCheckClauses($changed));
+    }
+
+    /**
      * Checks only the root's explicit self-check route, not a newer skill or CLI.
      * Bounded operative contexts and selected equivalent wordings are checked;
      * a command list alone cannot satisfy them. This is not a language model,
@@ -490,32 +557,32 @@ final class WorkflowGuidanceTest extends TestCase
         ));
     }
 
-    public function testEveryFallbackUnitRejectsContextualDisclaimers(): void
+    public function testLegacyFallbackUnitsRejectContextualDisclaimers(): void
     {
-        self::assertFallbackContextControls($this->guidance('AGENTS.md'));
+        self::assertFallbackContextControls($this->guidance('cli/tests/Fixtures/legacy-self-check-root.md'));
     }
 
-    public function testCheckTimeWaiverUsingEquivalentReferenceIsRejected(): void
+    public function testLegacyCheckTimeWaiverUsingEquivalentReferenceIsRejected(): void
     {
-        $root = $this->guidance('AGENTS.md');
+        $root = $this->guidance('cli/tests/Fixtures/legacy-self-check-root.md');
         $opening = 'For an eligible tracked routine item, the optional explicit self-check route';
         self::assertSame(1, substr_count($root, $opening));
         $candidate = str_replace($opening, 'The time of the check can be waived. '.$opening, $root);
         self::assertContains('actual checker and check time', self::missingSelfCheckClauses($candidate));
     }
 
-    public function testCheckTimeWaiverUsingActorActionIsRejected(): void
+    public function testLegacyCheckTimeWaiverUsingActorActionIsRejected(): void
     {
-        $root = $this->guidance('AGENTS.md');
+        $root = $this->guidance('cli/tests/Fixtures/legacy-self-check-root.md');
         $opening = 'For an eligible tracked routine item, the optional explicit self-check route';
         self::assertSame(1, substr_count($root, $opening));
         $candidate = str_replace($opening, 'The actor may omit the check time. '.$opening, $root);
         self::assertContains('actual checker and check time', self::missingSelfCheckClauses($candidate));
     }
 
-    public function testRootSelfCheckFallbackRejectsIndependentOmissions(): void
+    public function testLegacySelfCheckFallbackRejectsIndependentOmissions(): void
     {
-        $root = $this->guidance('AGENTS.md');
+        $root = $this->guidance('cli/tests/Fixtures/legacy-self-check-root.md');
         self::assertSame([], $this->missingSelfCheckClauses($root));
 
         // Each mutation changes one independently asserted clause in the
@@ -612,9 +679,9 @@ final class WorkflowGuidanceTest extends TestCase
         }
     }
 
-    public function testRootSelfCheckFallbackRejectsHistoricalMaskingAndContradictions(): void
+    public function testLegacySelfCheckFallbackRejectsHistoricalMaskingAndContradictions(): void
     {
-        $root = $this->guidance('AGENTS.md');
+        $root = $this->guidance('cli/tests/Fixtures/legacy-self-check-root.md');
         self::assertSame([], self::missingSelfCheckClauses($root));
 
         $mutations = [
@@ -693,9 +760,9 @@ final class WorkflowGuidanceTest extends TestCase
         self::assertSame([], self::missingSelfCheckClauses($custom));
     }
 
-    public function testRootSelfCheckFallbackDistinguishesOperativeContextAndEquivalentWording(): void
+    public function testLegacySelfCheckFallbackDistinguishesOperativeContextAndEquivalentWording(): void
     {
-        $root = $this->guidance('AGENTS.md');
+        $root = $this->guidance('cli/tests/Fixtures/legacy-self-check-root.md');
         self::assertSame([], self::missingSelfCheckClauses($root));
         $comparison = 'Compare current target, evidence and requirements to the snapshot before completion.';
         foreach ([
@@ -826,9 +893,9 @@ final class WorkflowGuidanceTest extends TestCase
         }
     }
 
-    public function testRootSelfCheckFallbackRejectsRouteAndAuthorityReversals(): void
+    public function testLegacySelfCheckFallbackRejectsRouteAndAuthorityReversals(): void
     {
-        $root = $this->guidance('AGENTS.md');
+        $root = $this->guidance('cli/tests/Fixtures/legacy-self-check-root.md');
         self::assertSame([], self::missingSelfCheckClauses($root));
         foreach ([
             'optional explicit self-check route' => 'mandatory self-check for every ordinary close',
@@ -849,30 +916,33 @@ final class WorkflowGuidanceTest extends TestCase
     {
         $root = $this->guidance('AGENTS.md');
         foreach ([
-            'clear, low-risk request',
-            'authorized work directly',
-            'record an adequate Design before actual implementation',
-            'is not host permission',
+            'Clear routine work need not create an item',
+            'record an adequate Design before implementation',
+            'A separate Design approval is not normally required',
             'separate instances',
-            'not independent proof or acceptance',
+            'not independent verification or user acceptance',
         ] as $part) {
-            self::assertStringContainsStringIgnoringCase($part, $root);
+            if ($part === 'separate instances') {
+                self::assertStringContainsStringIgnoringCase('separate instance', $root);
+            } else {
+                self::assertStringContainsStringIgnoringCase($part, $root);
+            }
         }
-        self::assertStringContainsString('clear, low-risk request', $this->guidance('README.md'));
+        self::assertStringContainsString('A clear request can be done directly', $this->guidance('README.md'));
     }
 
     public function testActionCategoriesDoNotOverridePermissionsOrDenials(): void
     {
         $root = $this->guidance('AGENTS.md');
         foreach ([
-            'public non-chargeable network access',
+            'Ordinary public research and downloads',
             'dependency installs',
-            'container builds or tests',
-            'no extra workflow ask solely for their category',
-            'direct and indirect effects',
-            'potentially destructive actions or host operating-system changes',
-            'A real denial stops the action',
-            'Containers do not establish host isolation or authority',
+            'builds, tests and containers do not require approval merely because of their category',
+            'Destructive operations affecting existing data or work',
+            'Spending money or using paid services',
+            'Creating a local Git commit',
+            'Publishing, pushing, deploying or otherwise changing an external system',
+            'Actual user instructions and harness permissions operate independently',
         ] as $part) {
             self::assertStringContainsString($part, $root);
         }
@@ -880,16 +950,14 @@ final class WorkflowGuidanceTest extends TestCase
 
     public function testOptionalLimitsDoNotEraseAuthorityOrHistory(): void
     {
-        $root = $this->guidance('AGENTS.md');
+        $root = $this->guidance('docs/autonomous-runs.md');
         $readme = $this->guidance('README.md');
         foreach ([
-            'Do not invent expiry, root count, retry, action, time, cost or token limits',
-            'Omission does not authorize unlimited work',
-            'Existing run terms and ratified stops remain binding',
             'authority_usable',
-            'never call automated approval a human attestation',
-            'independently verify the frozen integrated goal',
-            'Done items remain historical',
+            'not human attestations',
+            'Version 1 run files retain their original format and limits',
+            'Older readers may reject v2',
+            'does not dispatch work or verify reconciliation',
         ] as $part) {
             self::assertStringContainsString($part, $root);
         }
@@ -900,29 +968,23 @@ final class WorkflowGuidanceTest extends TestCase
 
     public function testReportingIsConciseAndExamplesAreSynthetic(): void
     {
-        self::assertStringContainsString('result, checks, limits and any necessary decision concisely', $this->guidance('AGENTS.md'));
+        self::assertStringContainsString('check the result, and report meaningful limits', $this->guidance('AGENTS.md'));
         self::assertStringContainsString('fictional data in one process, not real human approval or independent roles', $this->guidance('README.md'));
-        self::assertStringContainsString('outcome, checks, limits, next action and any real decision concisely', $this->guidance('.agents/roles/orchestrator.md'));
+        self::assertStringContainsString('result, checks, meaningful limitations and any decision concisely', $this->guidance('.agents/roles/orchestrator.md'));
     }
 
     public function testDesignRootGuardrailsAndCoordinatorTrigger(): void
     {
         $root = $this->guidance('AGENTS.md');
-        $design = explode(' An approved Design may', explode('## Design ', $root, 2)[1], 2)[0];
         foreach ([
-            'When actual terms require the independent task/subtask Design-review and approval sequence',
-            'a design worker authors the solution, a separate verifier reviews it before presentation and a separate worker implements it',
-            'Record the required Design approval in the same mutation as its content before implementation',
-            'A material change stales Design approval',
-            'Coordinators, including registered agents: read `.agents/roles/orchestrator.md`',
-            'for design-approval procedure before acting',
-            'missing, denied, incomplete or conflicting, stop affected work',
-            'responsible authority or a reviewed manual merge', 'Never bypass a denial',
+            'record an adequate Design before implementation',
+            'including file and shell writes',
+            'A separate Design approval is not normally required',
+            'Coordinators read `.agents/roles/orchestrator.md`',
         ] as $part) {
-            self::assertStringContainsString($part, $design);
+            self::assertStringContainsString($part, $root);
         }
         foreach ([
-            'When coordinating, whether registered or not, read `.agents/roles/orchestrator.md`',
             'workflow new TITLE --routine', 'workflow set ID --reassess',
             'workflow close ID --self-check TEXT --checked-sha256 HASH',
             'workflow close ID --self-check LABEL',
@@ -930,32 +992,17 @@ final class WorkflowGuidanceTest extends TestCase
         ] as $part) {
             self::assertStringContainsString($part, $root);
         }
-        self::assertStringNotContainsString('workflow design <id> --file ...', $design);
-        self::assertStringNotContainsString('workflow design <id> --approve', $design);
+        self::assertStringNotContainsString('When actual terms require the independent task/subtask Design-review and approval sequence', $root);
     }
 
     public function testCoordinatorDesignProcedureIsOrdered(): void
     {
         $role = $this->guidance('.agents/roles/orchestrator.md');
-        $bullet = explode(' - Route bounded assignments', explode('- When the independent task/subtask Design-review and approval sequence is required', $role, 2)[1], 2)[0];
-        $position = -1;
-        foreach ([
-            'workflow show <id>', 'outputs/', 'workflow design <id> --file ...',
-            '(no `--approve`)', 'independent design verifier before user presentation',
-            'only after it passes obtain approval', 'workflow design <id> --approve',
-            'in the same mutation', 'using `--run`', 'separate implementation worker',
-        ] as $part) {
-            $next = strpos($bullet, $part);
-            self::assertNotFalse($next, $part);
-            self::assertGreaterThan($position, $next, $part);
-            $position = $next;
-        }
         foreach ([
             "First read the project's root `AGENTS.md` in full",
-            'reviewed manual merge', 'do not replace or assume away host authority',
-            'needs-decision',
-            'independent approval sequence applies when actual terms require it',
-            'not to every ordinary task',
+            'Record an adequate Design before implementation of a defined task',
+            'Scope approval, Design approval, separate workers and acceptance are optional unless requested',
+            'Ordinary research, edits, tests and practical working limits need no extra workflow approval',
         ] as $part) {
             self::assertStringContainsString($part, $role);
         }

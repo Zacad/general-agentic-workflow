@@ -1,9 +1,8 @@
 # General agentic workflow
 
-A clear, low-risk request can be done directly: inspect the request, effects and
-actual permissions, do the permitted work, check it and report results and limits.
-Use staged approvals and independent roles when substantial work or an existing
-gate requires them.
+A clear request can be done directly: do the work, check it and report results
+and limits. Record a Design before implementing a defined task. Separate
+approvals and independent roles are optional.
 
 This Markdown-first kit coordinates LLM agents. Item records preserve
 scope, decisions and evidence; a project-local CLI provides compact delegation
@@ -17,8 +16,6 @@ skills supply methods rather than another protocol. See the
 [installation guide](docs/install.md).
 
 For browser-rendered verification, see [browser testing](docs/browser-testing.md).
-A missing desktop browser tool does not grant permission for a local browser;
-actual denials and unresolved authority remain blockers.
 
 ## Quickstart
 
@@ -27,8 +24,7 @@ Requires **PHP >=8.4.1, Composer 2 and iconv**. From `cli/`, run
 For development prerequisites and the full install, see below.
 
 An item, staged approvals, separate workers or acceptance are not automatic.
-Respect binding gates and denials; ask before destructive actions or host OS
-changes. See [AGENTS.md](AGENTS.md) for action and permission boundaries.
+The short approval catalog is in [AGENTS.md](AGENTS.md).
 
 Run each complete example below from the bootstrapped source kit root as one
 standalone command, not line-by-line or inside a shell conditional. They require
@@ -39,20 +35,17 @@ without changing the caller's options or directory.
 The examples create random projects under `${TMPDIR:-/tmp/opencode}` and retain
 them, including partial state on failure, for inspection. They write records,
 boards and greeting files. For these synthetic no-gate situations, separate
-approval, roles, review, force and independent proof are not required. Real
-user, host, external and applicable run restrictions remain binding. If a
+approval, roles, review, force and independent proof are not required. If a
 command fails, later lines in that block do not run; inspect partial effects
 before retrying. This is not a rollback or filesystem confinement.
 
 ### Optional tracked routine work
 
 For an eligible routine-origin task or subtask, `workflow new TITLE --routine`
-creates a todo item and self-declared assessment, not approval or permission.
-Specify `--owns` for targets and `--standalone-reason` for a standalone task.
-Readiness or a worker brief is not dispatch authority. Dependencies, stale real
-approvals, external gates and direct run-associated provenance still matter.
-Reassess with `workflow set ID --reassess` only when needed after an authorized
-change that remains routine.
+creates a todo item and self-declared assessment. Specify `--owns` for targets
+and `--standalone-reason` for a standalone task. The self-check route has
+specific assessment, dependency and provenance checks. Reassess with
+`workflow set ID --reassess` when needed after a change that remains routine.
 
 The following is a **disposable fixture**, not proof of permission, independent
 verification or acceptance. Before running it, set and export `CHECKER` as the
@@ -163,13 +156,13 @@ printf 'Ordinary retained at %s\n' "$demo"
 WORKFLOW_ORDINARY
 ```
 
-### Staged work when gates apply
+### Optional staged work
 
 The following executable walkthrough is a **synthetic fixture** run from the kit
 root. All approvals, confirmations, design review and verifier receipts are
 fictional data in one process, not real human approval or independent roles.
-For real gated work, obtain actual applicable confirmations and separate role
-instances before recording their real receipts. The example retains its history.
+Actual confirmation and independent review require real participants; synthetic
+records do not establish either. The example retains its history.
 
 <!-- protocol-example: quickstart -->
 ```sh
@@ -289,24 +282,15 @@ needed. Catalog checks are advisory, not proof of agent startup or permission.
 See the [installation guide](docs/install.md).
 
 Both add-only installation and `--force` retain an existing target README's
-bytes, so existing installations do not acquire this fix automatically. Check
-the actual binary help and target root and nested rules: an older binary may
+bytes, so existing installations do not acquire this change automatically. Check
+the actual binary help and target instructions: an older binary may
 lack `--routine`, `--reassess`, self-check flags or ordinary-close behavior,
-reject v2 records or enforce stricter gates. Do not assume all old clients
-behave alike, change old writers or bypass a denial. Coordinate compatible
-writers and use a separately authorized, reviewed target-specific upgrade or
-merge, or stop; see the [installation guide](docs/install.md).
+reject v2 records or enforce stricter gates. Coordinate compatible writers and
+review the target-specific upgrade or merge; see the [installation guide](docs/install.md).
 
-For work requiring scoped gates, human-reviewed mode is the default. An explicitly authorized per-run goal may use the
-[autonomous run protocol](docs/autonomous-runs.md), subject to host permissions
-and independent verification; installation alone never enables it. A usable,
-unexpired run includes ordinary public, non-chargeable network access necessary
-for its goal without extra network-only approval, within its boundaries and
-limits. Potential charges, destructive actions, publication, deployment and
-private accounts remain gated; stricter host and project rules still apply.
-New runs do not require invented limits: include and enforce limits actually
-authorized or required. An omitted limit does not authorize unlimited work.
-Existing run terms remain binding.
+The optional [autonomous run protocol](docs/autonomous-runs.md) records goals,
+actions and provenance; installation alone never enables it. Run expiry and
+root limits apply to recorded run operations, not process execution or spending.
 
 ## Records and limits
 
@@ -324,8 +308,7 @@ Compatibility with unknown external readers is not guaranteed.
 Approval tracks scope only. Verification is separately invalidated by tracked
 target changes. Completed records stay historical. Material changes, new producer
 work, unsuccessful verification or other new work require an explicit new follow-up
-item, not edits to completed history; honor any applicable scope approval and
-other user, host, external and run restrictions. Ordinary verifier proof does not detect same-path artifact
+item, not edits to completed history. Ordinary verifier proof does not detect same-path artifact
 content changes: freeze the target and obtain fresh applicable verification.
 For routine self-check closure, the CLI compares supported check-time file,
 directory or absent snapshots with current state at close; this does not

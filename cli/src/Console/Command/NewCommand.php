@@ -139,11 +139,11 @@ final class NewCommand extends BaseCommand
             if ($derivedOutcome) {
                 $output->writeln('Outcome derived from caller-supplied title; no acceptance criterion was invented.');
             }
-            $output->writeln('Routine assessment recorded: not approval or permission. Follow any applicable independent or review gates.');
+            $output->writeln('Routine assessment recorded.');
             $output->writeln('An available self-check route records self-attested evidence and a check-time hash with workflow close --self-check and --checked-sha256.');
             return self::SUCCESS;
         }
-        $output->writeln('Next: fill outcome/scope/acceptance, then run "workflow approve '.$item->id.'".');
+        $output->writeln('Next: fill the outcome and record a Design before implementing a defined task.');
 
         return self::SUCCESS;
     }

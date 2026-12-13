@@ -5,9 +5,8 @@ description: Install or update the workflow kit in another project without overw
 
 # Install the workflow
 
-**Inputs:** kit root, target project, existing instructions/state and approval
-for the proposed paths. Read root `AGENTS.md` and `docs/install.md` for the
-canonical rules and exact scaffold/runtime contract.
+**Inputs:** kit root, target project and existing instructions/state. See
+`docs/install.md` for the scaffold and runtime contract.
 
 ## Procedure
 
@@ -17,20 +16,15 @@ canonical rules and exact scaffold/runtime contract.
     Add-only may leave mixed versions, not a migrated kit; partial updates do not
     establish CLI or installed-target coherence. Force refreshes kit files and
     the managed root block, not all host content. Never import source workflow
-    history or follow held links/type conflicts. If held old root, roles or
-    skills impose compatible stricter applicable instructions, following them
-    can be safe without migration; a separately authorized reviewed
-    target-specific merge or upgrade is another possible route. Check the actual
-    binary and help: new guidance cannot add flags to an old CLI. Stop affected
-    work if required guidance or a safe authorized combination is unresolved.
+    history or follow held links/type conflicts. Review mixed versions and
+    target-specific customizations. Check the actual binary and help: new
+    guidance cannot add flags to an old CLI.
 3. Keep host rules outside the root `AGENTS.md` managed markers. Inspect marker
    layout before force; missing, incomplete, conflicting or ambiguous markers
-   require a reviewed manual merge, not replacement of host authority. Follow
+    require a reviewed manual merge. Follow
    the "gaining the markers" steps in `docs/install.md`. Check every standalone
    role still explicitly loads root.
-   Fresh installs and reviewed managed-block refreshes distribute the autonomous
-   contract, including its bounded public network default; they neither grant
-   host permissions nor enable autonomous mode. Preserve stricter host rules.
+    Fresh installs and managed-block refreshes do not enable autonomous mode.
 4. Bootstrap with `composer install --no-dev` in target `cli/`, then initialize
    missing records and validate. Use full installation only for development.
    Use `./cli/bin/workflow` or the absolute target path (optionally add `cli/bin`

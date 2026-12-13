@@ -16,7 +16,7 @@ use Workflow\Validate\ItemValidator;
 final class ProjectView
 {
     public const MISSING_DESIGN_WARNING = 'no syntactically present Design; participating implementation starts require one; design work remains possible.';
-    public const MALFORMED_APPROVAL_NOTICE = 'malformed approval metadata; inspect the record and applicable restrictions.';
+    public const MALFORMED_APPROVAL_NOTICE = 'malformed approval metadata; inspect the record.';
 
     /** @var array<string, array{approval: bool, design_approval: bool}> */
     private array $approvalIntegrity = [];
@@ -66,10 +66,8 @@ final class ProjectView
             return null;
         }
 
-        $reason = in_array($item->kind, [Kind::Task, Kind::Subtask], true)
-            ? $this->integrityBlockReason($item)
-            : $this->approvalBlockReason($item, true);
-        if ($reason !== null && $reason !== 'design not approved') {
+        $reason = $this->integrityBlockReason($item);
+        if ($reason !== null) {
             return $reason;
         }
 
@@ -98,7 +96,7 @@ final class ProjectView
             return $assessment['status'].'; '.self::MALFORMED_APPROVAL_NOTICE;
         }
         $direct = RoutineAssessment::directProvenance($item);
-        $notice = 'direct automated history recorded; the existing routine self-check closure route does not accept direct automated provenance; check any applicable run and restrictions.';
+        $notice = 'direct automated history recorded; the existing routine self-check closure route does not accept direct automated provenance.';
         if ($direct !== null && $assessment['status'] === 'malformed' && $assessment['reason'] === $direct) {
             return $notice;
         }
@@ -128,9 +126,6 @@ final class ProjectView
         if ($item->status === Status::Todo) {
             return $this->blockReason($item, $items);
         }
-        if ($item->status === Status::InProgress) {
-            return $this->approvalBlockReason($item, false);
-        }
         return null;
     }
 
@@ -150,19 +145,15 @@ final class ProjectView
     {
         $warnings = [];
         if ($this->malformedApproval($item, 'approval')) {
-            $warnings[] = 'malformed scope approval metadata; inspect the record and applicable restrictions.';
+            $warnings[] = 'malformed scope approval metadata.';
         } elseif ($item->hasStaleApproval()) {
-            $warnings[] = 'recorded approval does not cover current scope; check applicable authority and gates.';
-        } elseif ($item->approval === null) {
-            $warnings[] = 'no scope approval recorded; check applicable authority and gates.';
+            $warnings[] = 'recorded approval does not cover current scope.';
         }
         if (in_array($item->kind, [Kind::Task, Kind::Subtask], true)) {
             if ($this->malformedApproval($item, 'design_approval')) {
-                $warnings[] = 'malformed Design approval metadata; inspect the record and applicable restrictions.';
+                $warnings[] = 'malformed Design approval metadata.';
             } elseif ($item->hasStaleDesignApproval()) {
-                $warnings[] = 'recorded approval does not cover current Design; check applicable authority and gates.';
-            } elseif ($item->designApproval === null) {
-                $warnings[] = 'no Design approval recorded; check applicable authority and gates.';
+                $warnings[] = 'recorded approval does not cover current Design.';
             }
         }
         if (RoutineAssessment::evaluate($item)['status'] === 'stale') {
@@ -192,58 +183,20 @@ final class ProjectView
         return $this->approvalIntegrity[$item->id][$field];
     }
 
-    private function approvalBlockReason(Item $item, bool $todo): ?string
-    {
-        if ($item->hasStaleApproval()) {
-            return 'stale approval';
-        }
-        if (in_array($item->kind, [Kind::Task, Kind::Subtask], true) && $item->hasStaleDesignApproval()) {
-            return 'stale design approval';
-        }
-        $assessment = RoutineAssessment::evaluate($item);
-        $direct = RoutineAssessment::directProvenance($item);
-        $directCase = $direct !== null && $assessment['status'] === 'malformed' && $assessment['reason'] === $direct;
-        if ($assessment['status'] === 'malformed' && !$directCase) {
-            return 'malformed routine assessment: '.$assessment['reason'];
-        }
-        $candidate = $assessment['status'] === 'current';
-        $needsStandard = $todo || $assessment['status'] === 'stale' || $directCase;
-        if (!$needsStandard || $candidate) {
-            return null;
-        }
-        $missingScope = $item->approval === null;
-        $missingDesign = in_array($item->kind, [Kind::Task, Kind::Subtask], true) && $item->designApproval === null;
-        if ($assessment['status'] === 'stale' && ($missingScope || $missingDesign)) {
-            return 'stale routine assessment: '.$assessment['reason'];
-        }
-        if ($missingScope) {
-            return 'not approved';
-        }
-        return $missingDesign ? 'design not approved' : null;
-    }
-
     /**
-     * Design-gate reason for a dispatch-ready task/subtask: 'design not
-     * approved' when the block is missing, 'stale design approval' on a hash
-     * mismatch, null when current. Epics keep scope approval only, and the
-     * gate applies to todo items — the design approval is the last gate
-     * before worker dispatch, after scope approval and dependencies.
+     * Legacy inspection of an optional Design approval record. Readiness does
+     * not use this method; retained for callers of the earlier public API.
      */
     public function designGateReason(Item $item): ?string
     {
         if ($item->status !== Status::Todo || !in_array($item->kind, [Kind::Task, Kind::Subtask], true)) {
             return null;
         }
-
         if ($item->designApproval === null) {
             return 'design not approved';
         }
 
-        if ($item->hasStaleDesignApproval()) {
-            return 'stale design approval';
-        }
-
-        return null;
+        return $item->hasStaleDesignApproval() ? 'stale design approval' : null;
     }
 
     /**

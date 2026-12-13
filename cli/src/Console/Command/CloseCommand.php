@@ -50,7 +50,6 @@ environment, result, checks, snapshots, exclusions, non_file_state and limits.
 Checks contain id, required, method, result, observed and covers; snapshots
 identify file/absent/directory paths and check-time hashes or directory members.
 Failed, blocked, unrun or incomplete attempts are recorded without closing.
-The caller remains responsible for permissions and all applicable gates.
 HELP);
     }
 
@@ -211,8 +210,6 @@ HELP);
         } elseif ($proofClassification === 'future') {
             $output->writeln('<comment>warning: recorded verification is in the future and unconfirmed; the local clock could be wrong.</comment>');
         }
-        $output->writeln('<comment>Honor applicable user, host, review and external restrictions.</comment>');
-
         if ($status === Status::Done && trim($store->load($id)->section('Design')) === '') {
             $output->writeln('<comment>warning: closed done without a design; create a new follow-up item if material work is needed.</comment>');
         }

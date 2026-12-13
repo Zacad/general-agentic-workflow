@@ -125,7 +125,7 @@ final class InstalledMigrationCompatibilityTest extends WorkflowTestCase
         [$exit, $out, $err] = $this->runCli($installed, ['brief', $approvalId, '--for', 'worker'], $target);
         self::assertSame(0, $exit, $out.$err);
         self::assertStringContainsString('STALE (recorded approval does not cover current scope)', $out.$err);
-        self::assertStringContainsString('Packet access is not permission', $out.$err);
+        self::assertStringContainsString('Coordinate the assignment', $out.$err);
         [$exit] = $this->runCli($installed, ['close', $approvalId, '--self-check', 'fixture check', '--checked-sha256', $hash], $target);
         self::assertNotSame(0, $exit);
         self::assertSame($approvalRecord, file_get_contents($target.'/.workflow/items/'.$approvalId.'/item.md'));

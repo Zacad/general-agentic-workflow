@@ -53,7 +53,7 @@ final class SetCommand extends BaseCommand
                 return self::INVALID;
             }
             $this->refreshBoard($input, $output);
-            $output->writeln('Routine reassessment recorded: not approval or permission. Follow any applicable independent or review gates.');
+            $output->writeln('Routine reassessment recorded.');
             return self::SUCCESS;
         }
         if ($assignments === []) {
@@ -145,7 +145,7 @@ final class SetCommand extends BaseCommand
         $this->refreshBoard($input, $output);
 
         if ($stale) {
-            $output->writeln('warning: recorded approval no longer matches current scope; check applicable authority and gates.', OutputInterface::OUTPUT_RAW);
+            $output->writeln('warning: recorded approval no longer matches current scope.', OutputInterface::OUTPUT_RAW);
         }
 
         return self::SUCCESS;

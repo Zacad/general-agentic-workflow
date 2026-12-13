@@ -156,7 +156,7 @@ final class DelegationCompatibilityTest extends WorkflowTestCase
         [$exit, $output] = $this->runCli(['command' => 'brief', 'id' => 'T-001', '--for' => 'worker']);
         self::assertSame(0, $exit);
         self::assertStringContainsString('stale; assessment fingerprint', $output);
-        self::assertStringContainsString('Packet access is not permission', $output);
+        self::assertStringContainsString('Coordinate the assignment', $output);
         $this->ok(['command' => 'set', 'id' => 'T-001', '--reassess' => true]);
         self::assertSame('current; not approval or permission', $this->json(['command' => 'ready'])[0]['routine_assessment']);
         self::assertCount(2, (new ItemStore($this->root))->load('T-001')->extra['routine_assessments']);
@@ -257,12 +257,12 @@ final class DelegationCompatibilityTest extends WorkflowTestCase
         $path = $store->itemPath('T-001');
         $before = file_get_contents($path);
         $board = file_get_contents($this->root.'/.workflow/board.html');
-        $notice = 'direct automated history recorded; the existing routine self-check closure route does not accept direct automated provenance; check any applicable run and restrictions.';
+        $notice = 'direct automated history recorded; the existing routine self-check closure route does not accept direct automated provenance.';
         $expected = $routine ? $notice : 'absent; No routine origin or assessment. '.$notice;
         $packet = $this->json(['command' => 'brief', 'id' => 'T-001', '--for' => 'worker']);
         self::assertSame($expected, $packet['routine_assessment']);
         self::assertStringContainsString($expected, $this->ok(['command' => 'brief', 'id' => 'T-001', '--for' => 'worker']));
-        self::assertStringContainsString('Packet access is not permission', $packet['coordination_notice']);
+        self::assertStringContainsString('Coordinate the assignment', $packet['coordination_notice']);
         $group = match ($status) { 'draft' => 'drafts', 'todo' => 'ready', 'in-progress' => 'active', 'review' => 'review' };
         $statusJson = $this->json(['command' => 'status']);
         self::assertSame($expected, $statusJson[$group][0]['routine_assessment']);
@@ -376,7 +376,7 @@ final class DelegationCompatibilityTest extends WorkflowTestCase
         $packet = $this->json(['command' => 'brief', 'id' => 'T-001', '--for' => 'worker']);
         self::assertSame('present', $packet['design_presence']);
         self::assertSame('A changed but present Design.', $packet['design']);
-        self::assertStringContainsString('Packet access is not permission', $packet['coordination_notice']);
+        self::assertStringContainsString('Coordinate the assignment', $packet['coordination_notice']);
         self::assertSame($scope === 'none' ? 'none' : ($scope === 'stale' ? 'STALE (recorded approval does not cover current scope)' : 'current (fixture, 2026-01-01T00:00:00Z)'), $packet['approval']);
         self::assertSame($design === 'none' ? 'none' : ($design === 'stale' ? 'STALE (recorded approval does not cover current Design)' : 'current (fixture, 2026-01-01T00:00:00Z)'), $packet['design_approval']);
         self::assertStringStartsWith($routine ? 'stale;' : 'absent;', $packet['routine_assessment']);
@@ -421,7 +421,7 @@ final class DelegationCompatibilityTest extends WorkflowTestCase
         $runPath = $this->root.'/.workflow/runs/'.$id.'.json';
         $runBytes = is_file($runPath) ? file_get_contents($runPath) : null;
         $packet = $this->json(['command' => 'brief', 'id' => 'T-001', '--for' => 'worker']);
-        self::assertStringContainsString('check any applicable run and restrictions', $packet['routine_assessment']);
+        self::assertStringContainsString('routine self-check closure route does not accept direct automated provenance', $packet['routine_assessment']);
         self::assertStringNotContainsString('run-authorized', json_encode($packet, JSON_THROW_ON_ERROR));
         self::assertSame($packet['routine_assessment'], $this->json(['command' => 'status'])['ready'][0]['routine_assessment']);
         self::assertSame($item, file_get_contents($path));
@@ -452,7 +452,7 @@ final class DelegationCompatibilityTest extends WorkflowTestCase
         $before = file_get_contents($path);
         $packet = $this->json(['command' => 'brief', 'id' => 'T-001', '--for' => 'worker']);
         self::assertStringNotContainsString('direct automated history', $packet['routine_assessment']);
-        self::assertStringContainsString('run restrictions', $packet['coordination_notice']);
+        self::assertStringContainsString('Coordinate the assignment', $packet['coordination_notice']);
         self::assertStringNotContainsString('run-authorized', json_encode($packet, JSON_THROW_ON_ERROR));
         self::assertSame($before, file_get_contents($path));
     }
@@ -513,7 +513,7 @@ final class DelegationCompatibilityTest extends WorkflowTestCase
         $path = (new ItemStore($this->root))->itemPath('T-001');
         $before = file_get_contents($path);
         $board = file_get_contents($this->root.'/.workflow/board.html');
-        $expected = 'absent; malformed approval metadata; inspect the record and applicable restrictions.';
+        $expected = 'absent; malformed approval metadata; inspect the record.';
         $packet = $this->json(['command' => 'brief', 'id' => 'T-001', '--for' => 'worker']);
         self::assertSame($expected, $packet['routine_assessment']);
         self::assertSame('MALFORMED (inspect recorded approval)', $packet[$field]);

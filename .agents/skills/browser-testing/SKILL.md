@@ -5,26 +5,18 @@ description: Plan and conduct browser-rendered verification with authorized rout
 
 # Browser-rendered verification
 
-Follow root `AGENTS.md` and `docs/browser-testing.md`; this skill is an
-operational aid, not a replacement for their requirements or applicable host,
-harness, user and nested rules.
+Use `docs/browser-testing.md` alongside this operational aid.
 
 ## Procedure
 
 1. Identify the frozen actual target, its identity and required rendered states,
    interactions and any continuous-playback criterion. Establish how target
    stability and currentness will be checked.
-2. For each acting role and proposed route, assess authority and direct and
-   indirect effects in the actual environment: process and profile/cache
-   writes, local file access, server binding, network or remote disclosure,
-   capture and storage as applicable. A missing tool or catalog is neither a
-   denial nor permission. If a restriction or authority is unclear, follow the
-   root's “Clarify or block required checks” procedure. Do not probe or bypass
-   an actual denial or change permissions.
-3. Use an available, permitted renderer suited to the evidence. Record the
+2. Identify the renderer and its process, profile, network and storage effects.
+3. Use an available renderer suited to the evidence. Record the
    target and revision, renderer and mode, viewport, views, interactions,
-   inspection method, relevant errors and limitations. Preserve evidence only
-   where authorized. Recheck the frozen target when relevant state changes.
+   inspection method, relevant errors and limitations. Recheck the frozen
+   target when relevant state changes.
 4. Arrange a separate verifier to independently inspect the browser-rendered
    output of the frozen actual target against each required visual criterion.
    The producer's screenshot, raw HTML, claims or automation alone are not

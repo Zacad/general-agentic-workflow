@@ -127,7 +127,7 @@ final class StructureCommandTest extends WorkflowTestCase
         [$exit, $output] = $this->runCli(['command' => 'validate']);
         self::assertSame(0, $exit, $output);
         self::assertStringContainsString('standalone task without standalone_reason', $output);
-        self::assertStringContainsString('no scope approval recorded', $output);
+        self::assertStringNotContainsString('no scope approval recorded', $output);
         self::assertStringContainsString('verify without a plan', $output);
         self::assertStringContainsString('verify without a design', $output);
     }
@@ -164,10 +164,10 @@ final class StructureCommandTest extends WorkflowTestCase
     public function testMalformedLegacyApprovalKeepsTerminalAndEpicValidationErrorsInActualCli(): void
     {
         foreach ([
-            ['T-001', 'task', 'done', "approval: bad\n", 'done without approval'],
-            ['E-001', 'epic', 'in-progress', "approval: bad\n", 'in-progress without approval'],
-            ['T-001', 'task', 'cancelled', "approval:\n  at: ''\n  by: human\n  scope_hash: bad\n", 'approval is stale'],
-            ['T-001', 'task', 'cancelled', "design_approval:\n  at: ''\n  by: human\n  design_hash: bad\n", 'design approval is stale'],
+            ['T-001', 'task', 'done', "approval: bad\n", 'malformed scope approval metadata'],
+            ['E-001', 'epic', 'in-progress', "approval: bad\n", 'malformed scope approval metadata'],
+            ['T-001', 'task', 'cancelled', "approval:\n  at: ''\n  by: human\n  scope_hash: bad\n", 'malformed scope approval metadata'],
+            ['T-001', 'task', 'cancelled', "design_approval:\n  at: ''\n  by: human\n  design_hash: bad\n", 'malformed Design approval metadata'],
         ] as $index => [$id, $kind, $status, $approval, $expected]) {
             $project = $this->root.'/severity-'.$index;
             $dir = $project.'/.workflow/items/'.$id;

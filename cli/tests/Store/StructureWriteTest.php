@@ -573,7 +573,7 @@ final class StructureWriteTest extends WorkflowTestCase
         self::assertSame('', $loaded->section('Design'));
         $diagnostics = (new ItemValidator($this->store))->validate();
         self::assertSame([], $diagnostics->errors);
-        self::assertStringContainsString('no scope approval recorded', implode("\n", $diagnostics->warnings));
+        self::assertStringNotContainsString('no scope approval recorded', implode("\n", $diagnostics->warnings));
         self::assertStringContainsString('standalone task without standalone_reason', implode("\n", $diagnostics->warnings));
         self::assertStringContainsString('without a plan', implode("\n", $diagnostics->warnings));
         self::assertStringContainsString('without a design', implode("\n", $diagnostics->warnings));

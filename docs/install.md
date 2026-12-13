@@ -6,9 +6,9 @@ and existing `.workflow/` first. Review proposed additions and collisions.
 Fresh copying does not prove an integrated migration. An existing add-only
 target can be mixed; review the target-specific result, all marker pairs,
 customizations, nested rules, old CLI writers, target-only files and
-configuration before and after a refresh. Preserve existing records, approvals
-and binding stops; do not silently migrate or reinterpret them. Installer success,
-validation and catalog availability do not prove permissions or role startup.
+configuration before and after a refresh. Preserve existing records and
+approvals; do not silently migrate or reinterpret them. Installer success,
+validation and catalog availability do not prove role startup.
 
 ## Prerequisites
 
@@ -39,14 +39,9 @@ parsing to detect every malformed layout or establish semantic compatibility.
 A fresh valid source contract is copied whole, markers included. A successful
 copy does not establish independent verification of marker handling or migration.
 
-In mixed installations, a held older root or role may impose stricter applicable
-instructions even when a newer CLI permits more. Following those instructions
-where compatible is one possible route; a separately authorized, reviewed
-target-specific merge or upgrade is another. Neither works automatically for
-every target. Inspect the actual binary and its help: new guidance cannot add
-flags to an old CLI. If required guidance is missing, conflicting or denied, or
-no safe authorized combination is known, stop the affected work and seek the
-responsible authority; do not silently force a refresh or bypass a denial.
+In mixed installations, a held older root or role may describe a different
+workflow from the new CLI. Review a target-specific merge or upgrade. Inspect
+the actual binary and its help: new guidance cannot add flags to an old CLI.
 
 `--force` deliberately refreshes ordinary kit-relative files under `.agents/`,
 `docs/` and `cli/`. Review/back up external customizations first. It does not
@@ -63,9 +58,8 @@ workflow rules from the kit's `AGENTS.md` into it and review conflicts. Every
 installed role explicitly loads that root file, even when used separately. If it
 is absent, incomplete or conflicting, the role must surface the need for a
 reviewed manual merge, not assume the host rules were replaced. Do not dispatch
-workflow roles until this merge is reviewed. Existing installations with
-conflicting host rules stay human-reviewed until the merge is authorized and
-reviewed; installation does not grant permissions or enable autonomous runs.
+workflow roles until this merge is reviewed. Installation does not enable
+autonomous runs.
 See [autonomous runs](autonomous-runs.md).
 
 Browser evidence uses the installed [browser testing procedure](browser-testing.md).
@@ -79,7 +73,7 @@ manual merge as appropriate. Existing `README.md` is preserved and is not the
 operational entry point. Marker-free, malformed or conflicting host contracts
 need a reviewed manual merge before dispatch; do not overwrite host authority.
 Installation and agent catalog checks prove neither skill discovery or use,
-browser availability nor permission for a particular role, command or side effects.
+browser availability or actual use.
 
 ## Bootstrap the target
 
@@ -145,8 +139,7 @@ they never fail the install.
 ## Isolated smoke check
 
 This is a **synthetic fixture**: all approvals, confirmations and role activity
-are fictional data, not actual human consent or independent review. Real work
-requires its genuine applicable approvals and role separation. Run this from
+are fictional data, not actual human consent or independent review. Run this from
 the bootstrapped kit root, not a user's project. It uses the
 source binary deliberately, so no second dependency download is needed. It
 checks scaffold/record commands, not the installed binary's runtime bootstrap
@@ -194,23 +187,21 @@ is provided.
    target-only files, records and outputs, approvals and decisions, run terms
    and external limits. Identify active or in-flight writers and jobs, including
    agents, other workspaces and binaries reached via `PATH` or absolute paths.
-   Arrange a permitted backup and inspect the proposed target-specific changes.
-   Stop if authority, writer coordination, path safety or a complete, compatible
-   host contract is unresolved.
+   Arrange a backup and inspect the proposed target-specific changes.
 2. Review every marker-like comment and all host content both inside and outside
    the intended root replacement region. Even an apparently valid pair can
    surround host content or hide malformed marker-like comments: the parser
    has bounded detection and can miss them. Missing or ambiguous markers, or
    conflicting rules, require a reviewed manual merge. A marker is not consent.
 3. Add-only copying can add new files alongside stale CLI and rules; it does not
-   upgrade existing files. A separately authorized, reviewed `--force` refresh
+   upgrade existing files. A reviewed `--force` refresh
    replaces colliding ordinary files under `.agents/`, `docs/` and `cli/`,
    including customized nested `AGENTS.md` files when they collide with copied
    paths. Target-only files remain but may be stale. Review the installed root,
    roles, skills and guide together. Host rules outside the root managed block
    and host configuration remain authoritative; review and add missing agent
-   registrations manually. Catalog results are advisory, not proof of permission
-   or independent roles.
+   registrations manually. Catalog results are advisory, not proof of
+   independent roles.
 4. Installation may create missing templates, configuration and directories,
    change a copied binary's executable mode and regenerate the derived board.
    A failure can leave earlier writes in place. Inspect and reconcile actual
@@ -226,11 +217,9 @@ is provided.
    ordinary authorized writes; no item conversion is necessary. It reads strict
    v1 runs without converting them and retains recorded expiry, root maximum,
    actions, roots and other authority. New v2 runs represent optional expiry and
-   maximum as explicit nulls when omitted: this is **not** permission for
-   unlimited work. External budgets, ratified stops and hard-accounting
-   requirements remain binding. Downgrading with v2 records needs separate
-   authorized planning for all such records; this procedure does not authorize
-   deletion, conversion or a downgrade tool.
+   maximum as explicit nulls when omitted. Downgrading with v2 records needs
+   separate planning; this procedure does not include deletion, conversion or
+   a downgrade tool.
 
 ### One-time: gaining the markers (upgrading a pre-5.3 install)
 

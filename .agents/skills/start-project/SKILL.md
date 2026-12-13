@@ -1,6 +1,6 @@
 ---
 name: start-project
-description: Start a new project with the workflow kit — recover the goal, record PRD and architecture decisions, frame and approve the first epic.
+description: Start a new project with the workflow kit — recover the goal, record PRD and architecture decisions, and frame the first epic.
 ---
 
 # Start project
@@ -18,8 +18,7 @@ For tracked existing work resume with `workflow status` and a role brief.
 1. Recover the goal and run the requirements method
    (`.agents/skills/requirements/SKILL.md`). Record and refresh
    `.workflow/PRD.md` — purpose, users, goals, non-goals, requirements and
-    product-level acceptance. Where epic approval is required, fill the PRD
-    before presenting that epic.
+    product-level acceptance.
 2. Run the architecture method, route 1 — architecture design
    (`.agents/skills/code-architecture/SKILL.md`): drivers and
    characteristics, compared approaches, one recommendation with limits.
@@ -27,10 +26,9 @@ For tracked existing work resume with `workflow status` and a role brief.
    `.workflow/Architecture.md`.
 3. Frame the first epic with `.agents/skills/decompose-work/SKILL.md`:
    outcome, scope, acceptance, dependencies, owned paths and discovery plan.
-4. When staged approval applies, follow root `AGENTS.md`: epic scope first, then the exact
-   child records after required evidence.
+ 4. Record the resulting scope map and begin the first useful work.
 
 ## Output
 
 Filled `.workflow/PRD.md`, recorded `.workflow/Architecture.md` and a framed
-first epic, with approval when actually required, ready for appropriate work.
+first epic, ready for appropriate work.

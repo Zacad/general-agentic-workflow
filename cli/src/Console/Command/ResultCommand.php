@@ -104,7 +104,7 @@ final class ResultCommand extends BaseCommand
         }
         if ($role === 'verifier' && $status === 'done') {
             $output->writeln(sprintf(
-                'Verifier receipt recorded — it does not close the item. Ordinary close is available: workflow close %s. Honor any applicable review, acceptance, run and external gates.',
+                'Verifier receipt recorded — it does not close the item. Ordinary close is available: workflow close %s.',
                 $id,
             ));
         }

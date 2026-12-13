@@ -28,7 +28,7 @@ final class ApproveCommand extends BaseCommand
             ->addArgument('id', InputArgument::REQUIRED, 'Item ID.')
             ->addOption('by', null, InputOption::VALUE_REQUIRED, 'Who approved; "unspecified" when omitted.')
             ->addOption('confirmation', null, InputOption::VALUE_REQUIRED, 'Recorded user confirmation quote for this approval.')
-            ->addOption('delta', null, InputOption::VALUE_NONE, 'Record the entire current scope if the literal detector finds no material changes; assess actual scope reduction and binding authority first. Missing snapshots do not block delta.')
+            ->addOption('delta', null, InputOption::VALUE_NONE, 'Record the entire current scope if the literal detector finds no material changes. Missing snapshots do not block delta.')
             ->addOption('run', null, InputOption::VALUE_REQUIRED, 'Authorize an automated approval using this run ID.')
             ->addOption('json', null, InputOption::VALUE_NONE, 'Emit JSON.');
     }

@@ -6,8 +6,8 @@ description: Split an item into the next useful children only where each part ha
 # Decompose work
 
 **Inputs:** current scope/acceptance, exploration evidence, dependencies and
-candidate owned paths. Follow root `AGENTS.md` for any applicable approval
-terms; use this procedure to choose boundaries, not to add process gates.
+candidate owned paths. Use this procedure to choose boundaries, not to add
+process gates.
 Clear routine requests do not need an item or decomposition merely because the
 kit is present. Use this method when scoped coordination is warranted.
 
@@ -43,10 +43,8 @@ kit is present. Use this method when scoped coordination is warranted.
    considered, why subtasks were/weren't useful, and explicit triggers for
    deferred work. Unexplored is not deferred. Apply the Sizing cues below as
    judgment, not hard thresholds.
- 6. When actual approval terms require it, inspect and present exact new child
-    records or follow the applicable run terms. Later evidence may revise the
-    map; respect binding approval envelopes without automatically reapproving
-    unchanged records. Do not rewrite completed history to fit a new map.
+ 6. Later evidence may revise the map. Present choices when useful and preserve
+    completed history rather than rewriting it to fit a new map.
 
 ## Sizing cues
 

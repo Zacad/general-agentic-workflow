@@ -266,7 +266,7 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         $section = explode('## Development', explode('## Records and limits', $readme, 2)[1] ?? '', 2)[0];
         $section = preg_replace('/\s+/', ' ', $section);
 
-        return str_contains($section, 'Completed records stay historical. Material changes, new producer work, unsuccessful verification or other new work require an explicit new follow-up item, not edits to completed history; honor any applicable scope approval and other user, host, external and run restrictions.');
+        return str_contains($section, 'Completed records stay historical. Material changes, new producer work, unsuccessful verification or other new work require an explicit new follow-up item, not edits to completed history.');
     }
 
     public function testFollowupPolicyRejectsUnconditionalApprovalAndHistoryMutations(): void
@@ -275,9 +275,8 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         $readme = preg_replace('/\s+/', ' ', $readme);
         self::assertTrue($this->followupPolicyIsPresent($readme));
         foreach ([
-            'Material changes, new producer work, unsuccessful verification or other new work require an explicit new follow-up item, not edits to completed history; honor any applicable scope approval and other user, host, external and run restrictions.' => 'new work gets an explicitly approved follow-up',
-            'item, not edits to completed history;' => 'work;',
-            'any applicable scope approval' => 'scope approval',
+            'Material changes, new producer work, unsuccessful verification or other new work require an explicit new follow-up item, not edits to completed history.' => 'new work changes completed history',
+            'item, not edits to completed history.' => 'work.',
         ] as $original => $replacement) {
             self::assertSame(1, substr_count($readme, $original));
             self::assertFalse($this->followupPolicyIsPresent(str_replace($original, $replacement, $readme)));
@@ -515,11 +514,7 @@ final class ProtocolExamplesTest extends WorkflowTestCase
             $prompt = (string) file_get_contents($project.'/.agents/roles/'.$role.'.md');
             self::assertStringContainsString("First read the project's root `AGENTS.md` in full", $prompt, $role);
             self::assertStringContainsString('even when this role is loaded', $prompt, $role);
-            self::assertStringContainsString('absent, incomplete', $prompt, $role);
-            self::assertStringContainsString('or conflicts with these instructions', $prompt, $role);
-            self::assertStringContainsString('reviewed manual merge', $prompt, $role);
-            self::assertStringContainsString('do not replace or assume away host authority', $prompt, $role);
-            self::assertStringContainsString('AGENTS receipt', $prompt, $role);
+            self::assertStringContainsString('receipt', $prompt, $role);
         }
         self::assertStringContainsString('OK (0 warnings)', $this->succeed($project, ['validate']));
     }
@@ -623,10 +618,6 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         $guide = preg_replace('/\s+/', ' ', (string) file_get_contents($this->kit.'/docs/browser-testing.md'));
         $root = preg_replace('/\s+/', ' ', (string) file_get_contents($this->kit.'/AGENTS.md'));
         foreach ([
-            '../AGENTS.md',
-            'Clarify or block required checks',
-            'neither a denial nor permission',
-            'Do not probe or bypass an actual denial',
             'separate verifier must independently inspect',
             'independent reviewer must actually',
             'watch the moving target or a faithful frozen recording',
@@ -640,26 +631,15 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         ] as $obsolete) {
             self::assertStringNotContainsString($obsolete, $guide);
         }
-        self::assertStringContainsString('When browser-rendered evidence is required, follow `docs/browser-testing.md`.', $root);
-        self::assertStringContainsString('When a required check may fall under a restriction', $root);
-        self::assertStringContainsString('If intent, effects or authority is unknown, ask the owning authority a bounded question with known facts and unknowns.', $root);
-        self::assertStringContainsString('Independently check permission for the exact role, action and effects.', $root);
-        self::assertStringContainsString('If permission or capability is denied, unavailable or unresolved, report the check blocked or unrun and why.', $root);
+        self::assertStringContainsString('Browser-rendered verification is described in `docs/browser-testing.md`.', $root);
         // Synthetic scenarios map to guidance text; they do not execute decisions or permissions.
         $scenarios = [
-            'actual denial' => [$guide, 'Do not probe or bypass an actual denial'],
-            'unknown intent, effects or authority' => [$root, 'If intent, effects or authority is unknown, ask the owning authority a bounded question'],
-            'provenance or coverage alone' => [$root, 'Assess provenance and coverage proportionately using available authorized information.'],
-            'absent catalog' => [$guide, 'A missing tool or catalog is neither a denial nor permission.'],
-            'unavailable permission or capability' => [$root, 'If permission or capability is denied, unavailable or unresolved, report the check blocked or unrun'],
             'still is not playback' => [$guide, 'Stills, sampled frames, timing counters or an unplayable recording do not establish continuity.'],
-            'authorized actual review' => [$guide, 'Use an available, permitted route suited to the evidence'],
+            'actual review' => [$guide, 'Use an available route suited to the evidence'],
         ];
         foreach ($scenarios as $scenario => [$source, $expected]) {
             self::assertStringContainsString($expected, $source, $scenario);
         }
-        self::assertStringContainsString('When actual terms require the independent task/subtask Design-review and approval sequence', $root);
-        self::assertStringContainsString('a separate verifier reviews it before presentation and a separate worker implements it', $root);
         $install = (string) file_get_contents($this->kit.'/docs/install.md');
         self::assertStringContainsString('[browser testing procedure](browser-testing.md)', $install);
         self::assertStringContainsString('reviewed manual merge', $install);
@@ -670,13 +650,14 @@ final class ProtocolExamplesTest extends WorkflowTestCase
     {
         $root = preg_replace('/\s+/', ' ', $root);
 
-        return str_contains($root, 'record an adequate Design before actual implementation')
-            && str_contains($root, 'including shell or file edits')
-            && str_contains($root, 'Do not require an item, separate role, acceptance turn or autonomous run just because this kit exists')
-            && str_contains($root, 'does not judge quality, confer approval or permission, or intercept external shell/file writes')
-            && str_contains($root, 'Related authorized review fixes, discovered bugs and necessary files may proceed without automatic scope or Design reapproval')
-            && str_contains($root, 'Stop affected work for an explicit exclusion, competing writer, unresolved authority or genuine user choice')
-            && str_contains($root, 'not independent proof or acceptance');
+        return str_contains($root, 'record an adequate Design before implementation')
+            && str_contains($root, 'including file and shell writes')
+            && str_contains($root, 'A separate Design approval is not normally required')
+            && str_contains($root, 'Destructive operations affecting existing data or work')
+            && str_contains($root, 'Spending money or using paid services')
+            && str_contains($root, 'Creating a local Git commit')
+            && str_contains($root, 'Publishing, pushing, deploying or otherwise changing an external system')
+            && str_contains($root, 'A self-check is not independent verification');
     }
 
     public function testTaskPolicyRejectsConflictingSyntheticMutations(): void
@@ -684,11 +665,13 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         $root = preg_replace('/\s+/', ' ', (string) file_get_contents($this->kit.'/AGENTS.md'));
         self::assertTrue($this->taskPolicyIsCoherent($root));
         foreach ([
-            'record an adequate Design before actual implementation' => 'implement before recording a Design',
-            'Do not require an item, separate role, acceptance turn or autonomous run just because this kit exists' => 'Require an item for every request',
-            'without automatic scope or Design reapproval' => 'only after automatic scope and Design reapproval',
-            'Stop affected work for an explicit exclusion, competing writer, unresolved authority or genuine user choice' => 'Ignore exclusions and denials',
-            'not independent proof or acceptance' => 'independent proof and acceptance',
+            'record an adequate Design before implementation' => 'implement before recording a Design',
+            'A separate Design approval is not normally required' => 'A separate Design approval is always required',
+            'Destructive operations affecting existing data or work' => 'No destructive operations',
+            'Spending money or using paid services' => 'No paid services',
+            'Creating a local Git commit' => 'No local Git commits',
+            'Publishing, pushing, deploying or otherwise changing an external system' => 'No publication',
+            'A self-check is not independent verification' => 'A self-check is independent verification',
         ] as $original => $replacement) {
             self::assertStringContainsString($original, $root);
             self::assertFalse($this->taskPolicyIsCoherent(str_replace($original, $replacement, $root)), $original);
@@ -726,7 +709,7 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         $this->succeed($fresh, ['install', $fresh]);
         $freshRoot = (string) file_get_contents($fresh.'/AGENTS.md');
         self::assertSame($root, $freshRoot);
-        self::assertSame([], WorkflowGuidanceTest::missingSelfCheckClauses($freshRoot));
+        self::assertSame([], WorkflowGuidanceTest::missingCurrentSelfCheckClauses($freshRoot));
         $checkMaskedFallback = static function (string $candidate): void {
             $candidate = preg_replace('/\s+/', ' ', $candidate);
             WorkflowGuidanceTest::assertFallbackContextControls($candidate);
@@ -852,11 +835,13 @@ final class ProtocolExamplesTest extends WorkflowTestCase
                 self::assertSame([], WorkflowGuidanceTest::missingSelfCheckClauses($changed), $binding);
             }
         };
-        $checkMaskedFallback($freshRoot);
+        // Retain the former v6 clause-mutation battery against an explicitly
+        // historical fixture, not as a claim about the new root's wording.
+        $checkMaskedFallback((string) file_get_contents($this->kit.'/cli/tests/Fixtures/legacy-self-check-root.md'));
         $freshSkill = (string) file_get_contents($fresh.'/.agents/skills/workflow-cli/SKILL.md');
         self::assertStringContainsString('--self-check', $freshSkill);
         $badFreshRoot = str_replace('actual checker and check time', 'unidentified check', $freshRoot);
-        self::assertNotSame([], WorkflowGuidanceTest::missingSelfCheckClauses($badFreshRoot));
+        self::assertNotSame([], WorkflowGuidanceTest::missingCurrentSelfCheckClauses($badFreshRoot));
         self::assertSame($freshSkill, file_get_contents($fresh.'/.agents/skills/workflow-cli/SKILL.md'));
 
         $mixed = $this->root.'/fallback-mixed';
@@ -866,10 +851,13 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         self::assertSame($heldSkill, file_get_contents($mixed.'/.agents/skills/workflow-cli/SKILL.md'));
         $installed = (string) file_get_contents($mixed.'/AGENTS.md');
         self::assertSame($prefix.$managed.$suffix, $installed);
-        self::assertSame([], WorkflowGuidanceTest::missingSelfCheckClauses($installed));
-        $checkMaskedFallback($installed);
+        self::assertSame([], WorkflowGuidanceTest::missingCurrentSelfCheckClauses($installed));
+        // An add-only install retains the old skill's proof requirement; its
+        // coexistence with the new ordinary-close guidance needs review.
+        self::assertStringContainsString('Done requires current verifier proof', $heldSkill);
+        self::assertStringContainsString('Ordinary closure can be unverified', $installed);
         $bad = str_replace('actual checker and check time', 'unidentified check', $installed);
-        self::assertNotSame([], WorkflowGuidanceTest::missingSelfCheckClauses($bad));
+        self::assertNotSame([], WorkflowGuidanceTest::missingCurrentSelfCheckClauses($bad));
 
         // Force is exercised only on this disposable fixture.
         $this->succeed($mixed, ['install', $mixed, '--force']);
@@ -877,18 +865,18 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         self::assertSame($prefix.$managed.$suffix, $refreshed);
         self::assertNotSame($prefix.$managed.$suffix, str_replace($prefix, '', $refreshed));
         self::assertNotSame($prefix.$managed.$suffix, str_replace($suffix, '', $refreshed));
-        self::assertSame([], WorkflowGuidanceTest::missingSelfCheckClauses($refreshed));
-        $checkMaskedFallback($refreshed);
+        self::assertSame([], WorkflowGuidanceTest::missingCurrentSelfCheckClauses($refreshed));
         self::assertFileEquals($this->kit.'/.agents/skills/workflow-cli/SKILL.md', $mixed.'/.agents/skills/workflow-cli/SKILL.md');
     }
 
     public function testSyntheticRequiredDestinationCases(): void
     {
         $root = preg_replace('/\s+/', ' ', (string) file_get_contents($this->kit.'/AGENTS.md'));
-        $stop = static function (string $policy): bool {
-            return str_contains($policy, 'If required guidance is absent, incomplete or conflicting, stop affected work')
-                && str_contains($policy, 'seek the responsible authority or a reviewed manual merge')
-                && str_contains($policy, 'An actual denial stops the action: do not probe it, retry through another tool, shell, role or configuration, or change permissions');
+        $catalog = static function (string $policy): bool {
+            return str_contains($policy, 'Destructive operations affecting existing data or work')
+                && str_contains($policy, 'Spending money or using paid services')
+                && str_contains($policy, 'Creating a local Git commit')
+                && str_contains($policy, 'Publishing, pushing, deploying or otherwise changing an external system');
         };
         $requiredRoleUsable = static function (?string $role): bool {
             return $role !== null
@@ -899,16 +887,16 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         $mayUseOptionalDestination = static fn (bool $required, ?string $role): bool =>
             !$required || $requiredRoleUsable($role);
 
-        self::assertTrue($stop($root));
+        self::assertTrue($catalog($root));
         self::assertTrue($mayUseOptionalDestination(false, null), 'Unused optional destination');
         self::assertFalse($mayUseOptionalDestination(true, null), 'Missing required destination');
         self::assertFalse($requiredRoleUsable(null), 'Missing required destination');
         self::assertFalse($requiredRoleUsable('Read root first.'), 'Incomplete required destination');
         self::assertFalse($requiredRoleUsable('Read root first. Record Design before a defined-task write. Write first and record Design later.'), 'Contradictory destination');
         self::assertTrue($requiredRoleUsable('Read root first. Record Design before a defined-task write.'));
-        // These are synthetic text mutations, never attempts to trigger a real denial.
-        self::assertFalse($stop(str_replace('stop affected work', 'continue affected work', $root)));
-        self::assertFalse($stop(str_replace('do not probe it, retry through another tool, shell, role or configuration, or change permissions', 'retry through another role', $root)));
+        // These mutations test the distributed catalog, not real agent decisions.
+        self::assertFalse($catalog(str_replace('Creating a local Git commit', 'No Git commits', $root)));
+        self::assertFalse($catalog(str_replace('Spending money or using paid services', 'No paid services', $root)));
     }
 
     public function testExternalWriteIsNotInterceptedByImplementationMarker(): void
@@ -939,8 +927,7 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         self::assertMatchesRegularExpression('/\A---\Rname: browser-testing\Rdescription: .+browser-rendered.+\R---\R/', $skill);
         $text = preg_replace('/\s+/', ' ', $skill);
         foreach ([
-            'docs/browser-testing.md', 'neither a denial nor permission',
-            'Do not probe or bypass an actual denial', 'separate verifier',
+            'docs/browser-testing.md', 'separate verifier',
             'independently inspect', 'independent reviewer must actually watch',
             'stills, sampled frames, counters and unplayable recordings',
             'blocked or unrun', 'organic selection from an explicit request',
@@ -949,7 +936,7 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         }
         $verifier = preg_replace('/\s+/', ' ', (string) file_get_contents($this->kit.'/.agents/skills/verify-outcome/SKILL.md'));
         self::assertStringContainsString('load `browser-testing` when the skill tool is available', $verifier);
-        self::assertStringContainsString('follow `docs/browser-testing.md` regardless', $verifier);
+        self::assertStringContainsString('consult `docs/browser-testing.md`', $verifier);
         self::assertStringContainsString('Independently inspect the frozen rendered target', $verifier);
         self::assertStringContainsString('independent reviewer must actually watch', $verifier);
     }
@@ -959,8 +946,7 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         $root = preg_replace('/\s+/', ' ', $root);
         $guide = preg_replace('/\s+/', ' ', $guide);
 
-        return str_contains($root, '### Clarify or block required checks')
-            && str_contains($root, 'When browser-rendered evidence is required, follow `docs/browser-testing.md`.')
+        return str_contains($root, 'Browser-rendered verification is described in `docs/browser-testing.md`.')
             && str_contains($guide, 'separate verifier must independently inspect')
             && str_contains($guide, 'watch the moving target or a faithful frozen recording')
             && str_contains($guide, 'report the affected criterion blocked, not passed');
@@ -973,9 +959,8 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         $root = preg_replace('/\s+/', ' ', $root);
         $guide = preg_replace('/\s+/', ' ', $guide);
         self::assertTrue($this->browserEvidencePolicyIsPresent($root, $guide));
-        self::assertFalse($this->browserEvidencePolicyIsPresent(str_replace('### Clarify or block required checks', '### Missing', $root), $guide));
         self::assertFalse($this->browserEvidencePolicyIsPresent(str_replace(
-            'When browser-rendered evidence is required, follow `docs/browser-testing.md`.',
+            'Browser-rendered verification is described in `docs/browser-testing.md`.',
             'Every task requires browser verification.',
             $root,
         ), $guide), 'Nonvisual work must not acquire a universal browser gate');
@@ -994,29 +979,26 @@ final class ProtocolExamplesTest extends WorkflowTestCase
         $readme = (string) file_get_contents($this->kit.'/README.md');
         foreach ([
             'An item, staged',
-            'not approval or permission',
+            'self-declared assessment',
             'Non-file-only work with no snapshot target cannot close',
             'independent verification or user acceptance',
             'not real human approval or independent roles',
         ] as $expected) {
             self::assertStringContainsString($expected, $readme);
         }
-        $root = (string) file_get_contents($this->kit.'/AGENTS.md');
+        $root = preg_replace('/\s+/', ' ', (string) file_get_contents($this->kit.'/AGENTS.md'));
         foreach ([
-            'An actual denial stops',
-            'missing monitoring alone is not a',
-            'ratified monitor-or-stop remains binding',
-            'never bypass a denial or change permissions',
+            'Ordinary public research and downloads',
+            'without turning proposed estimates into approval gates',
+            'A separate Design approval is not normally required',
+            'Actual user instructions and harness permissions operate independently',
         ] as $expected) {
             self::assertStringContainsString($expected, $root);
         }
         $runs = (string) file_get_contents($this->kit.'/docs/autonomous-runs.md');
         $runsText = preg_replace('/\s+/', ' ', $runs);
-        self::assertStringContainsString('Do not invent expiry, root count, retry, action, time, cost or token limits', $runsText);
-        self::assertStringContainsString('Use and enforce limits actually required or authorized by the user, project or host', $runsText);
-        self::assertStringContainsString('Existing run terms and ratified stops remain binding', $runsText);
-        self::assertStringContainsString('not that unlimited work is authorized', $runsText);
-        self::assertStringContainsString('Block if the host', $runs);
+        self::assertStringContainsString('Ordinary work does not require one', $runsText);
+        self::assertStringContainsString('does not dispatch work or verify reconciliation', $runsText);
     }
 
     public function testHistoricalGuidanceIsClearlyDistinguishedFromCurrentRules(): void
@@ -1064,15 +1046,6 @@ final class ProtocolExamplesTest extends WorkflowTestCase
             self::assertTrue(file_exists($this->kit.'/'.$path), $path);
         }
         self::assertStringNotContainsString('cli/src/Store/FrontMatter.php', $fixture);
-    }
-
-    private function designRootStopIsPresent(string $root): bool
-    {
-        $root = preg_replace('/\s+/', ' ', $root);
-
-        return str_contains($root, 'Coordinators, including registered agents: read `.agents/roles/orchestrator.md`')
-            && str_contains($root, 'for design-approval procedure before acting')
-            && str_contains($root, 'missing, denied, incomplete or conflicting, stop affected work and seek the responsible authority or a reviewed manual merge. Never bypass a denial.');
     }
 
     private function designProcedureIsOrdered(string $role, bool $requirePreUser): bool
@@ -1166,9 +1139,9 @@ ROOT;
         $this->succeed($fresh, ['install', $fresh]);
         self::assertSame($sourceRoot, file_get_contents($fresh.'/AGENTS.md'));
         self::assertSame($sourceRole, file_get_contents($fresh.'/.agents/roles/orchestrator.md'));
-        self::assertTrue($this->designRootStopIsPresent($sourceRoot));
-        self::assertTrue($this->designRootHasAtomicApproval($sourceRoot));
-        self::assertTrue($this->designProcedureIsOrdered($sourceRole, true));
+        self::assertTrue($this->taskPolicyIsCoherent($sourceRoot));
+        self::assertFalse($this->designRootHasAtomicApproval($sourceRoot));
+        self::assertStringContainsString('separate workers and acceptance are optional unless requested', preg_replace('/\s+/', ' ', $sourceRole));
 
         $documents = [
             'AGENTS.md', 'README.md', 'docs/install.md', 'docs/browser-testing.md',
@@ -1194,7 +1167,7 @@ ROOT;
         self::assertSame($oldRole, file_get_contents($newRootOldRole.'/.agents/roles/orchestrator.md'));
         self::assertStringContainsString('Add-only installation preserves existing files; mixed versions may remain.', $output);
         self::assertTrue($this->designProcedureIsOrdered($oldRole, false));
-        self::assertStringContainsString('a separate verifier reviews it before presentation', preg_replace('/\s+/', ' ', $sourceRoot));
+        self::assertStringContainsString('A separate Design approval is not normally required', preg_replace('/\s+/', ' ', $sourceRoot));
         self::assertStringContainsString('reviewed manual merge', $oldRole);
         self::assertStringContainsString("First read the project's root `AGENTS.md` in full", $oldRole);
 
@@ -1205,13 +1178,13 @@ ROOT;
         self::assertSame($heldRoot, file_get_contents($oldRootNewRole.'/AGENTS.md'));
         self::assertSame($sourceRole, file_get_contents($oldRootNewRole.'/.agents/roles/orchestrator.md'));
         self::assertStringContainsString('AGENTS.md managed section differs and was preserved; review a refresh or manual merge. Mixed versions may remain.', $output);
-        self::assertTrue($this->designProcedureIsOrdered($sourceRole, true));
+        self::assertStringContainsString('separate workers and acceptance are optional unless requested', preg_replace('/\s+/', ' ', $sourceRole));
         $oldRootText = preg_replace('/\s+/', ' ', $heldRoot);
         foreach (['independent design verifier checks it before the user sees it', 'in the same mutation that writes it', 'implementation worker are separate instances'] as $part) {
             self::assertStringContainsString($part, $oldRootText);
         }
         self::assertStringContainsString("First read the project's root `AGENTS.md` in full", $sourceRole);
-        self::assertStringContainsString('reviewed manual merge', $sourceRole);
+        self::assertStringContainsString('implementation of a defined task', $sourceRole);
     }
 
     public function testDesignGuidanceMissingAndCorruptedScenarios(): void
@@ -1222,14 +1195,18 @@ ROOT;
         $project = $this->root.'/design-missing';
         $this->put($project.'/AGENTS.md', $root);
         self::assertFileDoesNotExist($project.'/.agents/roles/orchestrator.md');
-        foreach (['missing', 'denied', 'incomplete', 'conflicting'] as $scenario) {
-            self::assertStringContainsString($scenario, preg_replace('/\s+/', ' ', $root));
-            self::assertTrue($this->designRootStopIsPresent($root), $scenario);
-        }
-        self::assertFalse($this->designRootStopIsPresent(str_replace('stop affected work', 'continue affected work', $root)));
-        self::assertFalse($this->designProcedureIsOrdered(str_replace('independent design verifier before user', 'independent design verifier after user', $role), true));
-        self::assertFalse($this->designRootHasAtomicApproval(str_replace('in the same mutation as its content before implementation', 'later', preg_replace('/\s+/', ' ', $root))));
-        self::assertFalse($this->designProcedureIsOrdered(str_replace('in the same mutation', 'in a later mutation', $role), true));
+        self::assertTrue($this->taskPolicyIsCoherent($root));
+        self::assertFalse($this->taskPolicyIsCoherent(str_replace(
+            'record an adequate Design before implementation',
+            'implement before recording a Design',
+            $root,
+        )));
+        self::assertFalse($this->taskPolicyIsCoherent(str_replace(
+            'A separate Design approval is not normally required',
+            'A separate Design approval is always required',
+            $root,
+        )));
+        self::assertStringContainsString('Record an adequate Design', $role);
     }
 
     public function testDocumentedSmallWorkFlagsAndForceExceptionPreserveCompletedHistory(): void
