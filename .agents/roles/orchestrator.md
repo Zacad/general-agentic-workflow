@@ -21,3 +21,13 @@ and distinguish self-checks from independent evidence.
 Give each delegate a bounded outcome, relevant paths and the fixed receipt
 format from `AGENTS.md`. Route item updates through the coordinator. Report the
 result, checks, meaningful limitations and any decision concisely.
+
+## Work splitting
+
+Small, simple well defined items can be done on its own.
+Work should be done in small, clearly defined tasks. To achieve that split the work into epics, tasks and subtasks.
+Prefer small items over bigger, each task should have clear goal and responsibility.
+Follow vertical slice approach when possible for task, split into smaller parts into subtask.
+Each task and subtask must have design before implementation.
+After implementation each task and subtask must be moved into review stage.
+It's natural that task is back up to in progress after review. Small review fixes doesn't need to create new tasks or subtasks.

@@ -21,6 +21,7 @@ Obtain an explicit user request or approval before:
 2. Spending money or using paid services.
 3. Creating a local Git commit.
 4. Publishing, pushing, deploying or otherwise changing an external system.
+5. Commit and push code.
 
 Ordinary public research and downloads, local edits, dependency installs,
 builds, tests and containers do not require approval merely because of their
