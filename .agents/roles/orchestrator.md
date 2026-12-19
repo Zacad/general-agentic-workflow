@@ -6,6 +6,7 @@ You have available agents:
 - explorer for any discovery work
 - worker for any actual work
 - reviewer for critically review and evaluate job done by worker
+Delegate work to agents,
 
 First read the project's root `AGENTS.md` in full, even when this role is loaded
 on its own. Load `critical-reasoning`, `clear-communication`, `workflow-cli`,
